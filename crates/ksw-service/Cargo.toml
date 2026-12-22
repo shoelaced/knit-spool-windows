@@ -1,0 +1,28 @@
+[package]
+name = "ksw-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows service host for Knit Spool: supervises the spool, installs its updates, and answers the tray"
+
+[[bin]]
+name = "knit-spool-service"
+path = "src/main.rs"
+
+[dependencies]
+ksw-common = { path = "../ksw-common" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+semver.workspace = true
+time.workspace = true
+tokio.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+windows-sys.workspace = true
+# COM, for reading Windows Firewall's state (windows-sys has no COM interfaces).
+windows = { version = "0.62", features = ["Win32_NetworkManagement_WindowsFirewall", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }

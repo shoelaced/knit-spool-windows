@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Knit Spool</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="shell" id="shell" hidden>
+    <nav class="sidebar" aria-label="Sections">
+      <div class="brand">
+        <img src="logo.svg" alt="" width="36" height="36">
+        <div>
+          <div class="brand-name">Knit Spool</div>
+          <div class="brand-sub">for Windows</div>
+        </div>
+      </div>
+      <button class="nav-item active" data-view="overview">Overview</button>
+      <button class="nav-item" data-view="share">Connect phones</button>
+      <button class="nav-item" data-view="settings">Settings</button>
+      <button class="nav-item" data-view="logs">Logs</button>
+      <button class="nav-item" data-view="about">About</button>
+      <div class="sidebar-foot">
+        <span class="dot" id="side-dot"></span><span id="side-state">Connecting…</span>
+      </div>
+    </nav>
+
+    <main class="content">
+      <!-- Overview -->
+      <section class="view" id="view-overview">
+        <header class="view-head">
+          <h1>Overview</h1>
+          <div class="actions">
+            <button class="btn ghost" id="btn-restart">Restart spool</button>
+          </div>
+        </header>
+
+        <div class="banner" id="app-update-banner" hidden>
+          <span id="app-update-text"></span>
+          <button class="btn small" id="btn-app-update">Install</button>
+        </div>
+
+        <div class="banner warn" id="ts-banner" hidden>
+          <span id="ts-text"></span>
+          <button class="btn small" id="btn-ts-signin" hidden>Sign in again</button>
+          <button class="btn small" id="btn-ts-download" data-page="tailscale_download" hidden>Get Tailscale</button>
+          <button class="btn small" id="btn-ts-funnel" hidden>Turn Funnel back on</button>
+          <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
+        </div>
+
+        <div class="hero card">
+          <div class="hero-status">
+            <span class="pulse" id="hero-dot"></span>
+            <div>
+              <div class="hero-title" id="hero-title">Connecting to the service…</div>
+              <div class="hero-msg" id="hero-msg"></div>
+            </div>
+          </div>
+          <dl class="hero-meta">
+            <div><dt>Public address</dt><dd><span id="hero-host">Not set up</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
+            <div><dt>Spool version</dt><dd id="hero-version">—</dd></div>
+            <div><dt>Running for</dt><dd id="hero-uptime">—</dd></div>
+          </dl>
+        </div>
+
+        <div class="tiles">
+          <div class="tile accent"><div class="tile-label">Phones connected</div><div class="tile-value" id="t-phones">—</div><div class="tile-sub">right now</div></div>
+          <div class="tile"><div class="tile-label">Conversations held</div><div class="tile-value" id="t-convs">—</div><div class="tile-sub" id="t-stored">— stored</div></div>
+          <div class="tile" title="Everything phones sent through your spool: messages, delivery and read receipts, reactions and edits. They're end-to-end encrypted, so the spool can't tell them apart."><div class="tile-label">Messages &amp; receipts</div><div class="tile-value" id="t-received">—</div><div class="tile-sub" id="t-received-all">— all time</div></div>
+          <div class="tile" title="Messages and receipts passed straight on to phones that were connected at the time. The rest wait on the spool until those phones connect."><div class="tile-label">Delivered live</div><div class="tile-value" id="t-delivered">—</div><div class="tile-sub" id="t-delivered-all">— all time</div></div>
+          <div class="tile"><div class="tile-label">Data sent</div><div class="tile-value" id="t-sent">—</div><div class="tile-sub" id="t-sent-all">— all time</div></div>
+          <div class="tile"><div class="tile-label">Memory used</div><div class="tile-value" id="t-memory">—</div><div class="tile-sub" id="t-disk">— on disk</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Updates</h2>
+            <div class="actions">
+              <button class="btn ghost small" id="btn-check-updates">Check now</button>
+              <button class="btn small" id="btn-install-update" hidden>Install now</button>
+            </div>
+          </div>
+          <p class="muted" id="update-text">—</p>
+        </div>
+      </section>
+
+      <!-- Connect phones -->
+      <section class="view" id="view-share" hidden>
+        <header class="view-head"><h1>Connect phones</h1></header>
+        <div class="card" id="share-missing" hidden>
+          <h2>Your spool isn't on the internet yet</h2>
+          <p class="muted">Phones reach your spool through a secure public address from Tailscale. Set that up first.</p>
+          <button class="btn" id="btn-share-setup">Set up the public address</button>
+        </div>
+        <div class="share-grid" id="share-ready" hidden>
+          <div class="card qr-card">
+            <div class="qr" id="qr"></div>
+            <p class="muted center">Scan with your phone's camera</p>
+          </div>
+          <div class="card">
+            <h2>Add this spool in Knit</h2>
+            <ol class="steps">
+              <li>Scan the code, or send the invite link to your phone and tap it.</li>
+              <li>Knit shows the address of this spool. Check it, then confirm.</li>
+              <li>The phone connects within a few seconds. You'll see it under <b>Phones connected</b>.</li>
+            </ol>
+            <div class="btn-row">
+              <button class="btn" id="btn-copy-invite">Copy invite link</button>
+              <button class="btn ghost" id="btn-copy-url">Copy spool address</button>
+            </div>
+            <div class="notice">
+              The link contains your spool's access key. Share it only with people you want to use this spool.
+              Your messages stay end-to-end encrypted either way: the spool can't read them.
+            </div>
+            <div class="rotation">
+              <h3>Access key</h3>
+              <p class="muted" id="rotation-text">If a link reached someone it shouldn't have, change the key. The old key keeps working until you finish, so you can update your phones first.</p>
+              <div class="btn-row">
+                <button class="btn ghost small" id="btn-rotate">Change access key</button>
+                <button class="btn small" id="btn-finish-rotate" hidden>Finish: turn off the old key</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section class="view" id="view-settings" hidden>
+        <header class="view-head">
+          <h1>Settings</h1>
+          <div class="actions"><button class="btn" id="btn-save">Save changes</button></div>
+        </header>
+        <div class="form-error" id="settings-error" hidden></div>
+        <div class="card form">
+          <h2>General</h2>
+          <label class="row toggle">
+            <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
+            <input type="checkbox" id="s-autostart">
+          </label>
+        </div>
+        <div class="card form">
+          <h2>Updates</h2>
+          <label class="row toggle">
+            <span><b>Install spool updates automatically</b><small>Downloads are checked against the release's published checksum. A version that fails to start is rolled back.</small></span>
+            <input type="checkbox" id="s-auto">
+          </label>
+          <label class="row">
+            <span><b>Wait before installing</b><small>Days a new release must be public first, in case it gets pulled.</small></span>
+            <select id="s-soak"><option value="0">Install right away</option><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option></select>
+          </label>
+        </div>
+        <div class="card form">
+          <h2>Resources</h2>
+          <label class="row">
+            <span><b>Storage limit</b><small>When full, the least active conversation is dropped first.</small></span>
+            <select id="s-storage"><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select>
+          </label>
+          <label class="row">
+            <span><b>Memory limit</b><small>128 MB suits a household. Raise it only if the log reports memory errors.</small></span>
+            <select id="s-heap"><option value="96">96 MB</option><option value="128">128 MB</option><option value="192">192 MB</option><option value="256">256 MB</option><option value="384">384 MB</option></select>
+          </label>
+        </div>
+        <div class="card form">
+          <h2>Public address</h2>
+          <div class="row">
+            <span><b id="s-host">Not set up</b><small>Published with Tailscale Funnel. Only the spool is published; anything else you share with Tailscale stays as it is.</small></span>
+            <span class="btn-row">
+              <button class="btn ghost small" id="btn-rerun-ts">Set up again</button>
+              <button class="btn ghost small danger" id="btn-unpublish">Turn off</button>
+            </span>
+          </div>
+        </div>
+        <details class="card form">
+          <summary><h2>Advanced</h2></summary>
+          <label class="row">
+            <span><b>Local port</b><small>The port on this PC that Tailscale forwards to.</small></span>
+            <input type="number" id="s-port" min="1024" max="65535">
+          </label>
+          <label class="row">
+            <span><b>Proof of work for new conversations</b><small>0 is off. Your access key already keeps strangers out.</small></span>
+            <input type="number" id="s-pow" min="0" max="28">
+          </label>
+          <label class="stack">
+            <span><b>Extra spool settings</b><small>One <code>SPOOL_NAME=value</code> per line, from the knit-spool README. Checked by the spool before they're saved.</small></span>
+            <textarea id="s-extra" rows="5" spellcheck="false" placeholder="SPOOL_COMMONS_ID=…"></textarea>
+          </label>
+        </details>
+      </section>
+
+      <!-- Logs -->
+      <section class="view" id="view-logs" hidden>
+        <header class="view-head">
+          <h1>Logs</h1>
+          <div class="actions">
+            <div class="seg"><button class="seg-btn active" data-log="spool">Spool</button><button class="seg-btn" data-log="service">Service</button><button class="seg-btn" data-log="incidents">Incidents</button></div>
+            <button class="btn ghost small" id="btn-refresh-logs">Refresh</button>
+            <button class="btn ghost small" id="btn-copy-logs">Copy</button>
+          </div>
+        </header>
+        <pre class="logs card" id="logs"></pre>
+      </section>
+
+      <!-- About -->
+      <section class="view" id="view-about" hidden>
+        <header class="view-head"><h1>About</h1></header>
+        <div class="card">
+          <h2>Knit Spool for Windows</h2>
+          <p class="muted">An unofficial installer and tray app that runs the reference <button class="link" data-page="spool">Knit Spool</button> relay for <button class="link" data-page="knit">Knit</button> on this PC.</p>
+          <dl class="kv">
+            <dt>App version</dt><dd id="about-app">—</dd>
+            <dt>Service version</dt><dd id="about-service">—</dd>
+            <dt>Spool version</dt><dd id="about-spool">—</dd>
+          </dl>
+          <p class="muted">What the spool can see: which encrypted conversations are active, message sizes and timing, and the IP addresses of connecting phones. It never sees message contents, names or contacts.</p>
+          <p class="muted">Licensed AGPL-3.0-or-later. The spool runs unmodified upstream releases. <button class="link" data-page="project">Source code</button></p>
+          <div class="btn-row"><button class="btn ghost small" id="btn-check-app">Check for app updates</button></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- First-run setup -->
+  <div class="wizard" id="wizard" hidden>
+    <div class="wizard-card">
+      <div class="wizard-top">
+        <img src="logo.svg" alt="" width="44" height="44">
+        <ol class="wizard-steps" id="wizard-steps">
+          <li data-step="welcome">Welcome</li>
+          <li data-step="service">Spool</li>
+          <li data-step="tailscale">Public address</li>
+          <li data-step="phone">Phones</li>
+          <li data-step="done">Done</li>
+        </ol>
+      </div>
+
+      <div class="step" data-step="welcome">
+        <h1>Run your own Knit Spool</h1>
+        <p class="lead">A spool keeps Knit messages moving when your phones can't reach each other directly. It holds encrypted messages until the other phone picks them up.</p>
+        <ul class="checks">
+          <li>Runs quietly in the background and starts with Windows.</li>
+          <li>Can't read your messages: they're encrypted on the phone.</li>
+          <li>Private: only phones with your invite can use it.</li>
+          <li>Updates itself, and rolls back if an update fails.</li>
+        </ul>
+        <div class="wizard-actions"><button class="btn" data-next="service">Get started</button></div>
+      </div>
+
+      <div class="step" data-step="service" hidden>
+        <h1>Starting the spool</h1>
+        <div class="check-line" id="w-service"><span class="dot"></span><span>Checking the background service…</span></div>
+        <p class="muted" id="w-service-help"></p>
+        <div class="wizard-actions">
+          <button class="btn ghost" data-next="welcome">Back</button>
+          <button class="btn" id="w-service-next" data-next="tailscale" disabled>Continue</button>
+        </div>
+      </div>
+
+      <div class="step" data-step="tailscale" hidden>
+        <h1>Give it a secure public address</h1>
+        <p class="lead">Phones reach your spool through <b>Tailscale Funnel</b>: a free HTTPS address like <code>your-pc.your-tailnet.ts.net</code>, with no router changes and nothing opened on your network.</p>
+        <div class="ts-steps">
+          <div class="check-line" id="w-ts-install"><span class="dot"></span><span>Install Tailscale</span><span class="grow"></span>
+            <button class="btn small" id="w-ts-install-btn">Install</button>
+            <button class="link" data-page="tailscale_download">Download page</button></div>
+          <div class="check-line" id="w-ts-login"><span class="dot"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
+            <button class="btn small" id="w-ts-login-btn">Sign in</button></div>
+          <div class="check-line" id="w-ts-publish"><span class="dot"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
+            <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
+          <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
+        </div>
+        <div class="notice" id="w-ts-note" hidden></div>
+        <div class="wizard-actions">
+          <button class="btn ghost" data-next="service">Back</button>
+          <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
+        </div>
+      </div>
+
+      <div class="step" data-step="phone" hidden>
+        <h1>Connect your phone</h1>
+        <div class="phone-step">
+          <div class="qr" id="w-qr"></div>
+          <div>
+            <p class="lead">Scan this with your phone's camera, or copy the invite link and open it on your phone. Knit asks you to confirm adding this spool.</p>
+            <div class="btn-row"><button class="btn ghost" id="w-copy-invite">Copy invite link</button></div>
+            <p class="muted">You can find this again any time under <b>Connect phones</b>.</p>
+          </div>
+        </div>
+        <div class="wizard-actions">
+          <button class="btn ghost" data-next="tailscale">Back</button>
+          <button class="btn" data-next="done">Continue</button>
+        </div>
+      </div>
+
+      <div class="step" data-step="done" hidden>
+        <h1>You're all set</h1>
+        <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
+        <label class="row toggle">
+          <span><b>Show the Knit icon in the tray when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>
+          <input type="checkbox" id="w-autostart" checked>
+        </label>
+        <div class="wizard-actions"><button class="btn" id="w-finish">Finish</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

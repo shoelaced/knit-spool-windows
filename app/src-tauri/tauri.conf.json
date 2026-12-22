@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Knit Spool",
+  "mainBinaryName": "knit-spool-tray",
+  "identifier": "io.github.shoelaced.knitspoolwindows",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self'",
+        "img-src": "'self' data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Knit Spool for Windows contributors",
+    "copyright": "AGPL-3.0-or-later",
+    "license": "AGPL-3.0-or-later",
+    "category": "Utility",
+    "shortDescription": "Run a private Knit Spool relay on this PC",
+    "longDescription": "Runs the reference Knit Spool relay as a background Windows service, publishes it with Tailscale Funnel, and keeps it up to date.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/knit-spool-service"
+    ],
+    "resources": {
+      "../../build/runtime/": "runtime/",
+      "../../build/spool/": "spool/"
+    },
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZEMkRENTU1MTM2ODM0NUMKUldSY05HZ1RWZFV0L1QzTUJUKzA3VU9HNHB3OEpGR09rTndFeTFSTkJXeWFHVUcyRUNKRjAvYzMK",
+      "endpoints": [
+        "https://github.com/shoelaced/knit-spool-windows/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

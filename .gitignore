@@ -1,0 +1,6 @@
+/target
+/build
+/app/src-tauri/binaries
+/app/src-tauri/gen
+node_modules
+*.log
