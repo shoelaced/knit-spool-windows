@@ -273,7 +273,7 @@ $("btn-restart").addEventListener("click", (e) =>
 $("btn-copy-host").addEventListener("click", () => status?.public_address && copy(status.public_address, "Address"));
 $("btn-check-updates").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    try { await invoke("check_updates"); toast("Checking for updates…"); } catch (err) { toast(errText(err), true); }
+    try { await invoke("check_updates"); toast("Checking for spool updates…"); } catch (err) { toast(errText(err), true); }
   })
 );
 $("btn-install-update").addEventListener("click", (e) =>
@@ -426,22 +426,36 @@ async function loadAbout() {
   $("about-service").textContent = status?.service_version || "—";
   $("about-spool").textContent = status?.spool_version || "—";
 }
+// The banner on the Overview and About pages. `version` is null when the app is up to date.
+function showAppUpdate(version) {
+  document.querySelectorAll(".app-update").forEach((b) => (b.hidden = !version));
+  if (!version) return;
+  $("app-check-result").textContent = "";
+  document.querySelectorAll(".app-update-text").forEach((t) => {
+    t.textContent = `Knit Spool app ${version} is available. Windows will ask for permission to install it.`;
+  });
+}
 async function checkAppUpdate(manual) {
+  const note = (text) => { if (manual) $("app-check-result").textContent = text; };
+  note("Checking…");
   try {
     const v = await invoke("check_app_update");
-    $("app-update-banner").hidden = !v;
-    if (v) $("app-update-text").textContent = `Knit Spool app ${v} is available. Windows will ask for permission to install it.`;
-    else if (manual) toast("The app is up to date");
+    showAppUpdate(v);
+    note(v ? "" : "You have the latest version of the app.");
   } catch (e) {
-    if (manual) toast(errText(e), true);
+    note(errText(e));
   }
 }
-$("btn-check-app").addEventListener("click", () => checkAppUpdate(true));
-$("btn-app-update").addEventListener("click", (e) =>
-  busy(e.currentTarget, async () => {
-    try { await invoke("install_app_update"); } catch (err) { toast(errText(err), true); }
-  })
+$("btn-check-app").addEventListener("click", (e) => busy(e.currentTarget, () => checkAppUpdate(true)));
+document.querySelectorAll(".btn-app-update").forEach((b) =>
+  b.addEventListener("click", (e) =>
+    busy(e.currentTarget, async () => {
+      try { await invoke("install_app_update"); } catch (err) { toast(errText(err), true); }
+    })
+  )
 );
+// The tray also checks in the background while the window is open.
+tauri.event.listen("app-update", (e) => showAppUpdate(e.payload));
 
 // ---------- first-run setup ----------
 

@@ -123,6 +123,7 @@ b { font-weight: 600; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px;
   border-radius: 12px; background: rgba(127, 82, 255, 0.14); border: 1px solid rgba(127, 82, 255, 0.4);
 }
+.card .banner { margin-top: 14px; }
 .banner.warn { margin-bottom: 14px; background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.4); color: #fde3b0; }
 .banner.warn.bad { background: rgba(248, 113, 113, 0.1); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
 .notice { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: rgba(0, 188, 212, 0.08); border: 1px solid rgba(0, 188, 212, 0.3); color: #bfeff5; }
