@@ -458,6 +458,8 @@ function openWizard(step = "welcome") {
   // Someone who has finished setup before can leave it at any step, and keeps their choices.
   const again = !!status?.setup_complete;
   $("w-close").hidden = !again;
+  addressReady = false;
+  movedOn = false;
   if (again) invoke("autostart_enabled").then((on) => ($("w-autostart").checked = on)).catch(() => {});
   $("wizard").hidden = false;
   $("shell").hidden = true;
@@ -470,8 +472,7 @@ function closeWizard() {
   refresh(true);
 }
 $("w-close").addEventListener("click", closeWizard);
-// `pending`: setup ends without a public address that works yet.
-function goStep(step, pending = false) {
+function goStep(step) {
   const idx = STEPS.indexOf(step);
   document.querySelectorAll(".step").forEach((s) => (s.hidden = s.dataset.step !== step));
   document.querySelectorAll("#wizard-steps li").forEach((li) => {
@@ -482,10 +483,7 @@ function goStep(step, pending = false) {
   if (step === "service") checkService();
   if (step === "tailscale") checkTailscale();
   if (step === "phone") loadWizardPhone();
-  if (step === "done") {
-    $("w-done-pending").hidden = !pending;
-    $("w-done-title").textContent = pending ? "Almost done" : "You're all set";
-  }
+  if (step === "phone" || step === "done") followAddress();
 }
 document.querySelectorAll("[data-next]").forEach((b) => b.addEventListener("click", () => goStep(b.dataset.next)));
 
@@ -540,16 +538,21 @@ let tsCheck = 0;
 let signingIn = false;
 let signIn = null;
 
+// How long to wait for a published address to answer before moving on to the phones.
+const ADDRESS_WAIT = 20000;
+let addressReady = false; // whether the public address answered when it was last checked
+let movedOn = false; // setup went on to the phones by itself, so it doesn't do that again after Back
+
 // Follows Tailscale for as long as its step is on screen, so signing in through Tailscale's own
-// window counts too. Continue works only while the spool is published and answers from the internet.
+// window counts too. Continue needs a published spool. If its address doesn't answer yet, setup goes
+// on to the phones after a short wait, because phones keep trying by themselves.
 async function checkTailscale() {
   const check = ++tsCheck;
   const onScreen = () => check === tsCheck && !$("wizard").hidden && !document.querySelector('.step[data-step="tailscale"]').hidden;
   const next = $("w-ts-next");
   let reached = null; // the address that was reached
-  let tries = 0;
+  let since = null; // when checking that address began
   next.disabled = true;
-  $("w-ts-later").hidden = true;
   $("w-ts-switch-ask").hidden = true;
   for (; onScreen(); await pause(3000)) {
     let ts;
@@ -576,18 +579,18 @@ async function checkTailscale() {
     tsLine("w-ts-publish", ts.published ? "ok" : "", running && !ts.published);
     if (!ts.published) {
       reached = null;
-      tries = 0;
+      since = null;
       next.disabled = true;
-      $("w-ts-later").hidden = true;
       lineText("w-ts-verify", "Check it's reachable from the internet");
       tsLine("w-ts-verify", "", false);
       continue;
     }
     if (reached === ts.published) continue;
     reached = null;
-    next.disabled = true;
-    if (!tries) lineText("w-ts-verify", "Checking it's reachable from the internet…");
-    tsLine("w-ts-verify", tries > 12 ? "warn" : "busy", false);
+    next.disabled = !movedOn;
+    if (!since) lineText("w-ts-verify", "Checking it's reachable from the internet…");
+    since ??= Date.now();
+    tsLine("w-ts-verify", "busy", false);
     let problem = null;
     try {
       await invoke("verify_public");
@@ -595,19 +598,62 @@ async function checkTailscale() {
       problem = errText(e);
     }
     if (!onScreen()) return;
+    addressReady = !problem;
     if (!problem) {
       reached = ts.published;
-      tries = 0;
+      since = null;
       lineText("w-ts-verify", "Reachable from the internet");
       tsLine("w-ts-verify", "ok", false);
       next.disabled = false;
-      $("w-ts-later").hidden = true;
       continue;
     }
-    tries++;
     lineText("w-ts-verify", `${problem} A new address can take up to 10 minutes. Still checking…`);
-    // Don't hold anyone here for good: something outside setup, such as a VPN, may be in the way.
-    $("w-ts-later").hidden = tries < 5;
+    if (!movedOn && Date.now() - since >= ADDRESS_WAIT) {
+      movedOn = true;
+      goStep("phone");
+      return;
+    }
+  }
+}
+
+let addressCheck = 0;
+// Says on the last two steps whether phones can connect already, and changes when they can.
+async function followAddress() {
+  const check = ++addressCheck;
+  const steps = ["phone", "done"].map((s) => document.querySelector(`.step[data-step="${s}"]`));
+  const onScreen = () => check === addressCheck && !$("wizard").hidden && steps.some((s) => !s.hidden);
+  let waited = !addressReady;
+  // `why`: a problem that waiting won't fix.
+  const render = (why) => {
+    const phone = $("w-phone-note");
+    phone.hidden = addressReady && !waited;
+    phone.classList.toggle("warn", !!why);
+    phone.textContent = addressReady ? "Your spool is ready. Phones can connect now."
+      : why ? `${why} You can add your phones anyway. They connect by themselves once this is fixed.`
+      : "Your spool is still starting up, and you can connect your phones while you wait. Knit may say \"Cannot be reached\" at first. That's fine: it keeps trying and connects by itself.";
+    const done = $("w-done-pending");
+    done.hidden = addressReady;
+    done.classList.toggle("warn", !!why);
+    done.textContent = why || "Your spool is still starting up. The Overview says Running once it's ready, and the phones you've added connect by themselves.";
+    $("w-done-title").textContent = addressReady ? "You're all set" : "Almost done";
+  };
+  render(null);
+  while (onScreen() && !addressReady) {
+    const ok = await invoke("verify_public").then(() => true, () => false);
+    let why = null;
+    if (!ok) {
+      const now = await invoke("connectivity", { refresh: false }).catch(() => null);
+      const ts = now?.tailscale?.state;
+      if (now?.reach?.state === "blocked" || (ts && ts !== "ok" && ts !== "expiring_soon")) {
+        conn = now;
+        const fresh = await invoke("service_status").catch(() => null);
+        why = fresh && problem(fresh)?.msg;
+      }
+    }
+    if (!onScreen()) return;
+    addressReady = ok;
+    render(why);
+    if (!ok) await pause(5000);
   }
 }
 
@@ -687,7 +733,6 @@ $("w-ts-switch-yes").addEventListener("click", (e) =>
     checkTailscale();
   })
 );
-$("w-ts-later").addEventListener("click", () => goStep("done", true));
 $("w-ts-publish-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     note("Turning on Funnel…");

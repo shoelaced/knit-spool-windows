@@ -207,7 +207,6 @@ details[open] summary h2::after { content: " ▾"; }
 .check-line .grow { flex: 1; }
 .ts-steps { margin-top: 16px; }
 #w-ts-switch-ask p { margin: 0 0 10px; }
-.wizard-actions .link { margin-right: auto; }
 .progress-head { display: flex; justify-content: space-between; gap: 16px; }
 #w-ts-progress-percent { font-variant-numeric: tabular-nums; }
 progress {

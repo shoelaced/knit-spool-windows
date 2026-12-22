@@ -286,7 +286,6 @@
         </div>
         <div class="notice" id="w-ts-note" role="status" hidden></div>
         <div class="wizard-actions">
-          <button class="link" id="w-ts-later" hidden>Connect phones later</button>
           <button class="btn ghost" data-next="service">Back</button>
           <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
         </div>
@@ -302,6 +301,7 @@
             <p class="muted">You can find this again any time under <b>Connect phones</b>.</p>
           </div>
         </div>
+        <div class="notice" id="w-phone-note" role="status" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="tailscale">Back</button>
           <button class="btn" data-next="done">Continue</button>
@@ -310,7 +310,7 @@
 
       <div class="step" data-step="done" hidden>
         <h1 id="w-done-title">You're all set</h1>
-        <p class="notice warn" id="w-done-pending" hidden>Phones can't reach your spool yet. The Overview shows what's wrong and when it works. After that, add your phones under Connect phones.</p>
+        <p class="notice" id="w-done-pending" hidden></p>
         <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>
