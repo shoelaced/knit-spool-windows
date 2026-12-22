@@ -7,6 +7,9 @@
 **Run your own private [Knit](https://github.com/getknit/knit) relay on your Windows 11 PC.**<br>
 Install it, scan a QR code with your phone, and forget about it.
 
+This is an unofficial, unaffiliated app. It runs the official, unmodified
+[Knit Spool](https://github.com/getknit/knit-spool).
+
 <img src="docs/overview.png" width="820" alt="The app's Overview page: the spool is running, with its public address, connected phones, messages, memory use and updates.">
 
 </div>
@@ -18,11 +21,11 @@ runs one on your PC, so your messages wait in your own home instead of on someon
 
 | | |
 |---|---|
-| 🚀 **Starts with your PC** | Runs quietly in the background, even before anyone signs in. |
-| 🧭 **Guided setup** | Walks you through everything, with no router settings to change. |
-| 📱 **Easy to connect** | Phones join by scanning a QR code or opening an invite link. |
-| 🔄 **Updates itself** | Installs new spool releases, and goes back if one doesn't work. |
-| 📊 **Shows what's happening** | A tray icon and a simple window tell you if anything needs attention. |
+| **Starts with your PC** | Runs quietly in the background, even before anyone signs in. |
+| **Guided setup** | Walks you through everything, with no router settings to change. |
+| **Easy to connect** | Phones join by scanning a QR code or opening an invite link. |
+| **Updates itself** | Installs new spool releases, and goes back if one doesn't work. |
+| **Shows what's happening** | A tray icon and a simple window tell you if anything needs attention. |
 
 ```mermaid
 flowchart LR
@@ -30,19 +33,16 @@ flowchart LR
     B <-->|encrypted| C["💻 Spool on your PC"]
 ```
 
-This is an unofficial app. It runs the official, unmodified
-[Knit Spool](https://github.com/getknit/knit-spool).
-
 ## 🔒 Security
 
 > [!WARNING]
 > **This app was mostly vibecoded. Although extensive security audits continue to be done, use of this app is at your own risk. You can view details about how it remains secure in the [SECURITY.md](SECURITY.md) file.**
 
-- 🎯 **Only the spool is online.** Your files and other apps are not published.
-- 🔑 **Invite only.** Strangers are turned away without your spool's access key.
-- ✉️ **Messages stay sealed.** Knit encrypts them on your phone, and the spool can't read them.
-- 🏠 **Kept off your home network.** Firewall rules separate the spool from your other devices.
-- 🤝 **Leaves your other apps alone.** Anything you already share with Tailscale stays as it is.
+- **Only the spool is online.** Your files and other apps are not published.
+- **Invite only.** Strangers are turned away without your spool's access key.
+- **Messages stay sealed.** Knit encrypts them on your phone, and the spool can't read them.
+- **Kept off your home network.** Firewall rules separate the spool from your other devices.
+- **Leaves your other apps alone.** Anything you already share with Tailscale stays as it is.
 
 ## 📦 Installation
 
