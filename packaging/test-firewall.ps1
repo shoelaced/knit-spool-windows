@@ -32,6 +32,15 @@ try {
   Expect-Network 'protected'
 
   $image = 'mcr.microsoft.com/windows/nanoserver:ltsc2025'
+  # Docker isn't always up yet on a fresh build machine: start it if needed, then wait for an answer.
+  $deadline = (Get-Date).AddMinutes(3)
+  while ($true) {
+    docker version --format '{{.Server.Version}}' 2>$null
+    if ($LASTEXITCODE -eq 0) { break }
+    if ((Get-Date) -gt $deadline) { throw "Docker isn't answering (service: $((Get-Service docker -ErrorAction SilentlyContinue).Status))" }
+    Start-Service docker -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 3
+  }
   docker pull --quiet $image
   if ($LASTEXITCODE -ne 0) { throw "couldn't pull $image" }
   $gateway = (docker network inspect nat | ConvertFrom-Json).IPAM.Config[0].Gateway
