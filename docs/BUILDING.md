@@ -21,9 +21,3 @@ The service can also run in the foreground on Linux for development, with `knit-
 The workflow's actions are pinned to exact commits, and the Tauri CLI to an exact version with
 checksums in `packaging/tauri-cli/package-lock.json`. Dependabot opens a pull request when there are
 updates. Check that the build passes before you merge one.
-
-## Releases
-
-Set the version in the root `Cargo.toml`, then push a matching `vX.Y.Z` tag. GitHub Actions drafts
-a release with the installer, its checksums and the app's update file. Publish the draft when it's
-ready.
