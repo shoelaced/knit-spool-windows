@@ -98,7 +98,7 @@ async fn report(incident: TrayIncident) {
     let _ = crate::client::call(&Request::ReportIncident { incident }).await;
 }
 
-fn notify(app: &AppHandle, title: &str, body: &str) {
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
@@ -327,7 +327,8 @@ pub fn clean_exit(app: &AppHandle) {
     }
 }
 
-fn boot_time() -> std::time::SystemTime {
+/// How long ago Windows started.
+pub fn uptime() -> Duration {
     #[cfg(windows)]
     let up = Duration::from_millis(unsafe {
         windows_sys::Win32::System::SystemInformation::GetTickCount64()
@@ -338,8 +339,12 @@ fn boot_time() -> std::time::SystemTime {
         .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
         .map(Duration::from_secs_f64)
         .unwrap_or_default();
+    up
+}
+
+fn boot_time() -> std::time::SystemTime {
     std::time::SystemTime::now()
-        .checked_sub(up)
+        .checked_sub(uptime())
         .unwrap_or(std::time::UNIX_EPOCH)
 }
 

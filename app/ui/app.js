@@ -7,6 +7,7 @@ const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 
 let status = null;
+let down = null; // why there is no status: what Windows says about the service
 let settings = null;
 let connection = null;
 let logKind = "spool";
@@ -119,10 +120,10 @@ async function publish() {
 }
 
 // The problem to show, in the same order as the tray icon: kind "warn" (amber) or "bad" (red).
-// fix: the banner's line; signin, funnel, recheck: which banner buttons apply; setup: the label of
-// the button that opens setup at the public address.
+// fix: the banner's line; signin, funnel, recheck: which banner buttons apply; start, setup: the
+// labels of the buttons that start the service and that open setup at the public address.
 function problem(s) {
-  if (!s) return { kind: "warn", title: "The background service isn't running", msg: "Reinstall Knit Spool, or start the \"Knit Spool\" service in Windows Services." };
+  if (!s) return serviceProblem();
   switch (s.spool_state) {
     case "running": break;
     case "starting": return { kind: "warn", title: "Starting…", msg: s.message || "" };
@@ -161,6 +162,21 @@ function problem(s) {
   return null;
 }
 
+// In the first minutes after Windows starts, the service is simply not up yet.
+function serviceProblem() {
+  const title = "The background service isn't running";
+  const start = { kind: "warn", title, fix: "Your spool needs its background service. Windows asks for permission to start it.", start: "Start service" };
+  switch (down) {
+    case "not_installed": return { kind: "warn", title, msg: "It isn't installed on this PC. Run the Knit Spool installer again. Your settings and messages are kept." };
+    case "disabled": return { ...start, msg: "It's turned off in Windows, so phones can't connect." };
+    case "stopped": return { ...start, msg: "It was stopped, so phones can't connect." };
+    case "failed": return { ...start, msg: "It stopped with an error, so phones can't connect." };
+    case "not_started": return { ...start, msg: "It should have started by now. Phones can't connect until it does." };
+    case "stuck": return { ...start, title: "The background service isn't responding", msg: "It's running, but it doesn't answer the app.", fix: "The background service needs a restart. Windows asks for permission first.", start: "Restart service" };
+    default: return { kind: "warn", title: "Please wait for the service to start…", msg: "This can take a few minutes after Windows starts. Phones connect by themselves once it's running." };
+  }
+}
+
 function describe(s) {
   const p = problem(s);
   if (p) return p;
@@ -176,7 +192,7 @@ function renderStatus() {
   $("hero-title").textContent = d.title;
   $("hero-msg").textContent = d.msg;
   $("side-state").textContent = d.title;
-  $("hero-host").textContent = s?.public_address || "Not set up";
+  $("hero-host").textContent = s ? s.public_address || "Not set up" : "—";
   $("btn-copy-host").hidden = !s?.public_host;
   $("hero-version").textContent = s?.spool_version || "—";
   $("hero-uptime").textContent = s?.spool_state === "running" ? duration(s.uptime_secs) : "—";
@@ -186,6 +202,9 @@ function renderStatus() {
   $("ts-banner").hidden = !fixable;
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
   if (fixable) $("ts-text").textContent = d.fix;
+  $("btn-start-service").hidden = !fixable?.start;
+  if (fixable?.start) $("btn-start-service").textContent = fixable.start;
+  $("btn-restart").hidden = !s;
   $("btn-ts-signin").hidden = !fixable?.signin;
   $("btn-ts-setup").hidden = !fixable?.setup;
   $("btn-ts-setup").textContent = fixable?.setup || "";
@@ -215,12 +234,12 @@ function renderStatus() {
   if (newer) $("btn-install-update").textContent = `Install ${u.latest_version} now`;
 }
 
+async function serviceStatus() {
+  return invoke("service_status").catch(() => ({ status: null, down: null }));
+}
+
 async function refresh(checkTailscale = false) {
-  try {
-    status = await invoke("service_status");
-  } catch {
-    status = null;
-  }
+  ({ status, down } = await serviceStatus());
   if (status?.public_host) {
     try { conn = await invoke("connectivity", { refresh: checkTailscale }); } catch { conn = null; }
   } else {
@@ -229,6 +248,17 @@ async function refresh(checkTailscale = false) {
   renderStatus();
 }
 
+$("btn-start-service").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    try {
+      await invoke("start_service");
+      toast("The service is running");
+    } catch (err) {
+      toast(errText(err), true);
+    }
+    await refresh(true);
+  })
+);
 $("btn-ts-setup").addEventListener("click", () => openWizard("tailscale"));
 $("btn-ts-funnel").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
@@ -265,10 +295,18 @@ $("btn-ts-signin").addEventListener("click", (e) =>
   })
 );
 
+let setupKnown = false; // whether the service has said if setup is finished
+async function poll() {
+  await refresh();
+  if (setupKnown || !status) return;
+  setupKnown = true;
+  if (!status.setup_complete && $("wizard").hidden) openWizard("welcome");
+}
+
 function startPolling() {
   clearInterval(pollTimer);
-  refresh();
-  pollTimer = setInterval(refresh, 3000);
+  poll();
+  pollTimer = setInterval(poll, 3000);
 }
 
 $("btn-restart").addEventListener("click", (e) =>
@@ -646,7 +684,7 @@ async function followAddress() {
       const ts = now?.tailscale?.state;
       if (now?.reach?.state === "blocked" || (ts && ts !== "ok" && ts !== "expiring_soon")) {
         conn = now;
-        const fresh = await invoke("service_status").catch(() => null);
+        const fresh = (await serviceStatus()).status;
         why = fresh && problem(fresh)?.msg;
       }
     }
@@ -781,6 +819,7 @@ tauri.event.listen("navigate", (e) => {
 
 (async function init() {
   await refresh(true);
+  setupKnown = !!status;
   if (status && !status.setup_complete) {
     openWizard("welcome");
   } else {

@@ -101,6 +101,16 @@ if (-not (Wait-Healthy 90)) { Fail 'spool not healthy after a service restart' }
 if (Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'KnitSpool' } | Measure-Object | Where-Object { $_.Count -ne 1 }) { Fail 'more than one spool process after restart' }
 Write-Host "service restart OK"
 
+# What the app's "Start service" button runs: it must also fix a service that was turned off.
+Stop-Service KnitSpool
+Set-Service KnitSpool -StartupType Disabled
+& $exe start
+if ($LASTEXITCODE -ne 0) { Fail "start exited $LASTEXITCODE" }
+$svc = Get-CimInstance Win32_Service -Filter "Name='KnitSpool'"
+if ($svc.State -ne 'Running' -or $svc.StartMode -ne 'Auto' -or $svc.StartName -ne 'NT SERVICE\KnitSpool') { Fail "after start: $($svc.State), $($svc.StartMode), $($svc.StartName)" }
+if (-not (Wait-Healthy 90)) { Fail 'spool not healthy after starting a disabled service' }
+Write-Host "starting a disabled service OK"
+
 # A port that belongs to another program must never count as the spool's, or it could be published.
 $other = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 9471); $other.Start()
 $r = Pipe-Call '{"cmd":"save_settings","settings":{"port":9471}}'

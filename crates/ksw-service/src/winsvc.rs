@@ -178,6 +178,35 @@ pub fn start() -> Result<(), String> {
     Ok(())
 }
 
+/// Gets a service that is stopped, disabled or stuck running again, and waits up to 60 seconds.
+pub fn repair_and_start() -> Result<(), String> {
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .map_err(|e| e.to_string())?;
+    let s = manager
+        .open_service(SERVICE_NAME, ServiceAccess::QUERY_STATUS)
+        .map_err(|e| format!("the service isn't installed: {e}"))?;
+    let state = || {
+        s.query_status()
+            .map(|st| st.current_state)
+            .map_err(|e| e.to_string())
+    };
+    // One that is starting by itself only needs the wait below.
+    if state()? != ServiceState::StartPending {
+        stop()?;
+        // Puts back automatic start, in case someone turned the service off.
+        register()?;
+        start()?;
+    }
+    for _ in 0..120 {
+        match state()? {
+            ServiceState::Running => return Ok(()),
+            ServiceState::Stopped => return Err("the service stopped again".into()),
+            _ => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
+    Err("the service didn't start within 60 seconds".into())
+}
+
 /// Stops the service and waits up to 30 seconds for it to finish.
 pub fn stop() -> Result<(), String> {
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
