@@ -37,9 +37,9 @@
           </div>
         </header>
 
-        <div class="banner" id="app-update-banner" hidden>
-          <span id="app-update-text"></span>
-          <button class="btn small" id="btn-app-update">Install</button>
+        <div class="banner app-update" hidden>
+          <span class="app-update-text"></span>
+          <button class="btn small btn-app-update">Install</button>
         </div>
 
         <div class="banner warn" id="ts-banner" hidden>
@@ -76,7 +76,7 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Updates</h2>
+            <h2>Spool Updates</h2>
             <div class="actions">
               <button class="btn ghost small" id="btn-check-updates">Check now</button>
               <button class="btn small" id="btn-install-update" hidden>Install now</button>
@@ -141,7 +141,7 @@
           </label>
         </div>
         <div class="card form">
-          <h2>Updates</h2>
+          <h2>Spool Updates</h2>
           <label class="row toggle">
             <span><b>Install spool updates automatically</b><small>Downloads are checked against the release's published checksum. A version that fails to start is rolled back.</small></span>
             <input type="checkbox" id="s-auto">
@@ -215,7 +215,14 @@
             <dt>Spool version</dt><dd id="about-spool">—</dd>
           </dl>
           <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" data-page="license">License</button> · <button class="link" data-page="project">Source code</button> · <button class="link" data-page="notices">Third-party notices</button></p>
-          <div class="btn-row"><button class="btn ghost small" id="btn-check-app">Check for app updates</button></div>
+          <div class="btn-row">
+            <button class="btn ghost small" id="btn-check-app">Check for app updates</button>
+            <span class="muted" id="app-check-result" role="status"></span>
+          </div>
+          <div class="banner app-update" hidden>
+            <span class="app-update-text"></span>
+            <button class="btn small btn-app-update">Install</button>
+          </div>
         </div>
         <details class="card prose">
           <summary><h2>Privacy</h2></summary>

@@ -4,6 +4,7 @@
 //! The app holds no secrets of its own and runs as the signed-in user. Everything about the spool
 //! goes through the service's control pipe; Tailscale is driven through its own CLI.
 
+mod appupdate;
 mod client;
 mod reach;
 mod tailscale;
@@ -20,6 +21,7 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_notification::NotificationExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
 const TRAY_RUNNING: &[u8] = include_bytes!("../icons/tray-running.png");
@@ -390,13 +392,7 @@ fn app_info(app: AppHandle) -> AppInfo {
 
 #[tauri::command]
 async fn check_app_update(app: AppHandle) -> Res<Option<String>> {
-    use tauri_plugin_updater::UpdaterExt;
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    match updater.check().await {
-        Ok(Some(u)) => Ok(Some(u.version)),
-        Ok(None) => Ok(None),
-        Err(e) => Err(format!("Couldn't check for app updates: {e}")),
-    }
+    appupdate::check_from_window(&app).await
 }
 
 #[tauri::command]
@@ -612,12 +608,20 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(TrayState::default())
         .manage(watch::Watch::default())
+        .manage(appupdate::AppUpdate::default())
         .setup(|app| {
             let handle = app.handle().clone();
             restore_autostart(&handle);
             let tray = build_tray(&handle)?;
             *app.state::<TrayState>().icon.lock().unwrap() = Some(tray);
             tauri::async_runtime::spawn(tray_loop(handle.clone()));
+            tauri::async_runtime::spawn(appupdate::watch(handle.clone()));
+            // Clicking any of the app's notifications opens the Overview, which has the details.
+            let clicked = handle.clone();
+            handle.notification().on_action(move |_| {
+                show_window(&clicked);
+                let _ = clicked.emit("navigate", "overview");
+            })?;
             // Open the window on a normal launch, and on a login launch while setup isn't finished.
             let at_login = std::env::args().any(|a| a == "--tray");
             tauri::async_runtime::spawn(async move {
