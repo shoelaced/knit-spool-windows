@@ -8,7 +8,9 @@ mod appupdate;
 mod client;
 mod reach;
 mod tailscale;
+mod tsinstall;
 mod watch;
+mod winservice;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -24,6 +26,8 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_notification::NotificationExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
+use winservice::Down;
+
 const TRAY_RUNNING: &[u8] = include_bytes!("../icons/tray-running.png");
 const TRAY_ERROR: &[u8] = include_bytes!("../icons/tray-error.png");
 const TRAY_WARNING: &[u8] = include_bytes!("../icons/tray-warning.png");
@@ -32,6 +36,8 @@ const TRAY_WARNING: &[u8] = include_bytes!("../icons/tray-warning.png");
 struct TrayState {
     icon: Mutex<Option<TrayIcon>>,
     last_kind: Mutex<&'static str>,
+    /// Whether the person has been told that the service needs help, until it answers again.
+    service_notice: Mutex<bool>,
 }
 
 /// Tailscale, Funnel and the check from outside, for the Overview. `refresh` checks now (the
@@ -54,9 +60,39 @@ async fn call<T: serde::de::DeserializeOwned>(req: Request) -> Res<T> {
 
 // ---- commands: the spool ----
 
+/// The service's answer, or why there is none.
+async fn status_or_why(app: &AppHandle) -> Result<Status, Down> {
+    let missing = app.state::<winservice::Missing>();
+    match call::<Status>(Request::Status).await {
+        Ok(s) => {
+            missing.answered();
+            Ok(s)
+        }
+        Err(_) => Err(missing.why()),
+    }
+}
+
+#[derive(Serialize)]
+struct ServiceStatus {
+    status: Option<Status>,
+    down: Option<Down>,
+}
+
 #[tauri::command]
-async fn service_status() -> Res<Status> {
-    call(Request::Status).await
+async fn service_status(app: AppHandle) -> ServiceStatus {
+    let (status, down) = match status_or_why(&app).await {
+        Ok(s) => (Some(s), None),
+        Err(d) => (None, Some(d)),
+    };
+    ServiceStatus { status, down }
+}
+
+/// Starts the service again; Windows asks for permission.
+#[tauri::command]
+async fn start_service() -> Res<()> {
+    tauri::async_runtime::spawn_blocking(winservice::start)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -156,41 +192,46 @@ async fn connection_info() -> Res<Option<Connection>> {
 
 // ---- commands: Tailscale ----
 
-#[tauri::command]
-async fn tailscale_status() -> tailscale::TsStatus {
-    tailscale::status().await
+#[derive(Serialize)]
+struct TailscaleSetup {
+    #[serde(flatten)]
+    status: tailscale::TsStatus,
+    /// The spool's public address, if Tailscale publishes the spool there right now.
+    published: Option<String>,
 }
 
-/// Installs Tailscale with winget (Windows asks for permission). The page falls back to the
-/// download page if this fails.
+/// How far the Tailscale part of setup is, from what Tailscale itself says now.
 #[tauri::command]
-async fn tailscale_install() -> Res<()> {
-    #[cfg(windows)]
-    {
-        let mut cmd = tokio::process::Command::new("winget.exe");
-        cmd.args([
-            "install",
-            "--id",
-            "Tailscale.Tailscale",
-            "--exact",
-            "--source",
-            "winget",
-            "--silent",
-            "--accept-source-agreements",
-            "--accept-package-agreements",
-        ]);
-        cmd.creation_flags(0x0800_0000);
-        let out = tokio::time::timeout(Duration::from_secs(900), cmd.output())
-            .await
-            .map_err(|_| "The Tailscale install took too long.".to_string())?
-            .map_err(|_| "winget isn't available on this PC.".to_string())?;
-        if out.status.success() || ksw_common::tailscale::cli_path().is_some() {
-            return Ok(());
+async fn tailscale_setup() -> Res<TailscaleSetup> {
+    let status = tailscale::status().await;
+    let mut published = None;
+    if status.backend_state.as_deref() == Some("Running") {
+        let s = get_settings().await?;
+        if let (Some(host), Some(address)) = (&s.public_host, s.public_address()) {
+            // After signing in with another account this PC has another name, and the old one is
+            // no longer its address.
+            if status.dns_name.as_deref() == Some(host)
+                && tailscale::funnel_on(host, s.public_port, s.published_local_port()).await
+                    == Some(true)
+            {
+                published = Some(address);
+            }
         }
-        Err("The Tailscale install didn't finish.".into())
     }
-    #[cfg(not(windows))]
-    Err("Install Tailscale from tailscale.com.".into())
+    Ok(TailscaleSetup { status, published })
+}
+
+/// Installs Tailscale with winget (Windows asks for permission), and tells the page how far along
+/// it is. An error says what to do next.
+#[tauri::command]
+async fn tailscale_install(app: AppHandle) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        tsinstall::install(|step| {
+            let _ = app.emit("tailscale-install", step);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -199,6 +240,11 @@ async fn tailscale_login(app: AppHandle) -> Res<()> {
         let _ = app.opener().open_url(url, None::<&str>);
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn tailscale_sign_out() -> Res<()> {
+    tailscale::sign_out().await
 }
 
 /// Waits for the spool to run on the port in the settings, and returns that port. The service has
@@ -262,6 +308,7 @@ async fn tailscale_publish(app: AppHandle) -> Res<String> {
     settings.public_target = Some(local_port);
     let address = settings.public_address().unwrap_or_default();
     save_settings(settings).await?;
+    app.state::<watch::Watch>().just_published();
     Ok(address)
 }
 
@@ -289,7 +336,9 @@ async fn verify_public() -> Res<bool> {
         .map_err(|e| e.to_string())?;
     match r {
         reach::Reach::Ok => Ok(true),
-        reach::Reach::Blocked { detail } | reach::Reach::Unknown { detail } => {
+        reach::Reach::Blocked { detail }
+        | reach::Reach::Starting { detail }
+        | reach::Reach::Unknown { detail } => {
             Err(format!("Phones can't reach the spool yet: {detail}"))
         }
     }
@@ -440,11 +489,12 @@ fn tray_image(kind: &str) -> Option<Image<'static>> {
 
 /// The tray's colour and tooltip: "running" (no dot), "warning" (amber) or "error" (red, phones
 /// are blocked). The Overview's own wording lives in app.js and follows the same order.
-fn describe(status: &Result<Status, String>, c: &watch::Connectivity) -> (&'static str, String) {
+fn describe(status: &Result<Status, Down>, c: &watch::Connectivity) -> (&'static str, String) {
     use tailscale::Health;
     let warn = |t: &str| ("warning", format!("Knit Spool: {t}"));
     let s = match status {
-        Err(_) => return warn("the background service isn't running"),
+        Err(Down::Waiting) => return warn("please wait for the service to start…"),
+        Err(_) => return warn("the background service isn't running; open the app for details"),
         Ok(s) => s,
     };
     match s.spool_state {
@@ -481,9 +531,12 @@ fn describe(status: &Result<Status, String>, c: &watch::Connectivity) -> (&'stat
     if let Some(reach::Reach::Blocked { .. }) = &c.reach {
         let why = match &c.vpn {
             Some(v) => format!("phones are blocked ({v} is running)"),
-            None => "phones are blocked; something on this PC is in the way".into(),
+            None => "phones can't reach it; open the app for details".into(),
         };
         return ("error", format!("Knit Spool: {why}"));
+    }
+    if let Some(reach::Reach::Starting { .. }) = &c.reach {
+        return warn("the public address is still starting up");
     }
     if let Some(Health::ExpiringSoon { days }) = &c.tailscale {
         return warn(&format!(
@@ -511,10 +564,33 @@ fn describe(status: &Result<Status, String>, c: &watch::Connectivity) -> (&'stat
     )
 }
 
+/// One Windows notification when the service needs help. None while it is still on its way, and
+/// none when someone stopped it or turned it off themselves.
+fn service_notice(app: &AppHandle, status: &Result<Status, Down>) {
+    let state = app.state::<TrayState>();
+    let mut told = state
+        .service_notice
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match status {
+        Ok(_) => *told = false,
+        Err(Down::NotStarted | Down::Failed | Down::Stuck) if !*told => {
+            *told = true;
+            watch::notify(
+                app,
+                "Your spool isn't running",
+                "Its background service didn't start. Open Knit Spool to start it.",
+            );
+        }
+        Err(_) => {}
+    }
+}
+
 async fn tray_loop(app: AppHandle) {
     watch::check_unclean_exit(&app).await;
     loop {
-        let status = call::<Status>(Request::Status).await;
+        let status = status_or_why(&app).await;
+        service_notice(&app, &status);
         let w = app.state::<watch::Watch>();
         match &status {
             Ok(s) if s.public_host.is_some() => {
@@ -570,8 +646,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 let _ = app.emit("navigate", "share");
             }
             "restart" => {
-                tauri::async_runtime::spawn(async {
-                    let _ = call::<serde_json::Value>(Request::Restart).await;
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    // Without the service, the window says what to do instead.
+                    if restart_spool().await.is_err() {
+                        show_window(&app);
+                    }
                 });
             }
             "quit" => app.exit(0),
@@ -606,6 +686,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(winservice::Missing::default())
         .manage(TrayState::default())
         .manage(watch::Watch::default())
         .manage(appupdate::AppUpdate::default())
@@ -625,18 +706,26 @@ pub fn run() {
             // Open the window on a normal launch, and on a login launch while setup isn't finished.
             let at_login = std::env::args().any(|a| a == "--tray");
             tauri::async_runtime::spawn(async move {
-                let setup_done = call::<Status>(Request::Status)
-                    .await
-                    .map(|s| s.setup_complete)
-                    .unwrap_or(false);
-                if !at_login || !setup_done {
-                    show_window(&handle);
+                if !at_login {
+                    return show_window(&handle);
+                }
+                // At sign-in the service often isn't up yet. Only its answer says whether setup
+                // is finished, so wait for it instead of opening the window every time.
+                loop {
+                    if let Ok(s) = call::<Status>(Request::Status).await {
+                        if !s.setup_complete {
+                            show_window(&handle);
+                        }
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
                 }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             service_status,
+            start_service,
             get_settings,
             save_settings,
             restart_spool,
@@ -646,10 +735,11 @@ pub fn run() {
             finish_token_rotation,
             get_logs,
             connection_info,
-            tailscale_status,
+            tailscale_setup,
             connectivity,
             tailscale_install,
             tailscale_login,
+            tailscale_sign_out,
             tailscale_publish,
             tailscale_unpublish,
             verify_public,

@@ -52,50 +52,13 @@ async fn connect() -> Result<tokio::net::windows::named_pipe::NamedPipeClient, S
     };
     let mut server_pid = 0u32;
     let ok = unsafe { GetNamedPipeServerProcessId(client.as_raw_handle() as _, &mut server_pid) };
-    if ok == 0 || Some(server_pid) != service_pid() {
+    if ok == 0 || Some(server_pid) != crate::winservice::pid() {
         return Err("Something other than the Knit Spool service is answering on its pipe, so the app won't talk to it.".into());
     }
     Ok(client)
 }
 
 pub const NOT_RUNNING: &str = "The Knit Spool service isn't running.";
-
-/// The process id of the running Knit Spool service, from the service manager.
-#[cfg(windows)]
-pub fn service_pid() -> Option<u32> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::System::Services::{
-        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, SC_MANAGER_CONNECT,
-        SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_STATUS_PROCESS,
-    };
-    let name: Vec<u16> = std::ffi::OsStr::new(ksw_common::SERVICE_NAME)
-        .encode_wide()
-        .chain(Some(0))
-        .collect();
-    unsafe {
-        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
-        if scm.is_null() {
-            return None;
-        }
-        let svc = OpenServiceW(scm, name.as_ptr(), SERVICE_QUERY_STATUS);
-        if svc.is_null() {
-            CloseServiceHandle(scm);
-            return None;
-        }
-        let mut st: SERVICE_STATUS_PROCESS = std::mem::zeroed();
-        let mut needed = 0u32;
-        let ok = QueryServiceStatusEx(
-            svc,
-            SC_STATUS_PROCESS_INFO,
-            &mut st as *mut _ as *mut u8,
-            std::mem::size_of::<SERVICE_STATUS_PROCESS>() as u32,
-            &mut needed,
-        );
-        CloseServiceHandle(svc);
-        CloseServiceHandle(scm);
-        (ok != 0 && st.dwProcessId != 0).then_some(st.dwProcessId)
-    }
-}
 
 /// Development on other platforms: the service's `console` mode listens on a Unix socket.
 #[cfg(not(windows))]

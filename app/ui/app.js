@@ -7,6 +7,7 @@ const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 
 let status = null;
+let down = null; // why there is no status: what Windows says about the service
 let settings = null;
 let connection = null;
 let logKind = "spool";
@@ -119,9 +120,10 @@ async function publish() {
 }
 
 // The problem to show, in the same order as the tray icon: kind "warn" (amber) or "bad" (red).
-// fix: the banner's line; actions: which banner buttons apply.
+// fix: the banner's line; signin, funnel, recheck: which banner buttons apply; start, setup: the
+// labels of the buttons that start the service and that open setup at the public address.
 function problem(s) {
-  if (!s) return { kind: "warn", title: "The background service isn't running", msg: "Reinstall Knit Spool, or start the \"Knit Spool\" service in Windows Services." };
+  if (!s) return serviceProblem();
   switch (s.spool_state) {
     case "running": break;
     case "starting": return { kind: "warn", title: "Starting…", msg: s.message || "" };
@@ -132,11 +134,11 @@ function problem(s) {
   }
   if (s.network === "firewall_off") return { kind: "warn", title: "Windows Firewall is off", msg: "Your spool still asks for its access key, but turn Windows Firewall back on to keep other devices on your network away from it. If another security app manages your firewall, check that it blocks incoming connections." };
   if (s.network === "rule_missing") return { kind: "warn", title: "A firewall rule is missing", msg: "One of Knit Spool's Windows Firewall rules was removed or changed. Run the Knit Spool installer again to put it back; your settings and messages are kept." };
-  if (!s.public_host) return { kind: "warn", title: "Running, not published yet", msg: "Set up the public address so phones can reach it." };
+  if (!s.public_host) return { kind: "warn", title: "Running, not published yet", msg: "Phones can't reach it until it has a public address.", fix: "Your spool has no public address yet. Setup takes you through it.", setup: "Finish setup" };
   const ts = conn?.tailscale;
   const cant = "Phones can't reach your spool";
   switch (ts?.state) {
-    case "not_installed": return { kind: "warn", title: cant, msg: "Tailscale isn't installed on this PC. Install it, then run setup again from Settings.", fix: "Tailscale isn't installed on this PC.", download: true };
+    case "not_installed": return { kind: "warn", title: cant, msg: "Tailscale isn't installed on this PC. Setup can install it and connect your spool again.", fix: "Tailscale isn't installed on this PC.", setup: "Set up Tailscale" };
     case "not_running": return { kind: "warn", title: cant, msg: "Tailscale isn't running or is switched off. Open Tailscale from the Start menu and connect.", fix: "Open Tailscale from the Start menu and make sure it's connected." };
     case "signed_out": return { kind: "warn", title: cant, msg: "Tailscale is signed out. Sign in again to bring your public address back.", fix: "Tailscale needs you to sign in again.", signin: true };
     case "expired": return { kind: "warn", title: cant, msg: "Your Tailscale sign-in has expired. Sign in again to bring your public address back.", fix: "Tailscale needs you to sign in again.", signin: true };
@@ -145,8 +147,11 @@ function problem(s) {
   if (conn?.reach?.state === "blocked") {
     const msg = conn.vpn
       ? `${conn.vpn} is running and is most likely blocking the connection. Allow Tailscale through it (split tunneling), or turn it off. (${conn.reach.detail})`
-      : `Something on this PC, such as a VPN or firewall, is blocking the connection. (${conn.reach.detail})`;
-    return { kind: "bad", title: "Phones are blocked", msg, fix: "Phones can't get through to your spool right now.", recheck: true };
+      : `The public address isn't answering. The app keeps checking and clears this once it works. If it lasts, check the internet connection, or whether a firewall on this PC blocks Tailscale. (${conn.reach.detail})`;
+    return { kind: "bad", title: conn.vpn ? "Phones are blocked" : cant, msg, fix: "Phones can't get through to your spool right now.", recheck: true };
+  }
+  if (conn?.reach?.state === "starting") {
+    return { kind: "warn", title: "Your public address is starting up", msg: `A new address can take up to 10 minutes to work. The app checks every 30 seconds. (${conn.reach.detail})`, fix: "Phones can't reach your spool until its new address works.", recheck: true };
   }
   if (ts?.state === "expiring_soon") {
     return { kind: "warn", title: `Tailscale sign-in expires in ${plural(ts.days, "day")}`, msg: "Sign in again now so phones can keep reaching your spool.", fix: `Tailscale sign-in expires in ${plural(ts.days, "day")}. Sign in again now so phones can keep reaching your spool.`, signin: true };
@@ -155,6 +160,21 @@ function problem(s) {
   const st = s.stability || {};
   if (st.warning) return { kind: "warn", title: st.disk_free_bytes != null && st.disk_free_bytes < 1073741824 ? "Your drive is nearly full" : "Something keeps crashing", msg: st.warning, logs: true };
   return null;
+}
+
+// In the first minutes after Windows starts, the service is simply not up yet.
+function serviceProblem() {
+  const title = "The background service isn't running";
+  const start = { kind: "warn", title, fix: "Your spool needs its background service. Windows asks for permission to start it.", start: "Start service" };
+  switch (down) {
+    case "not_installed": return { kind: "warn", title, msg: "It isn't installed on this PC. Run the Knit Spool installer again. Your settings and messages are kept." };
+    case "disabled": return { ...start, msg: "It's turned off in Windows, so phones can't connect." };
+    case "stopped": return { ...start, msg: "It was stopped, so phones can't connect." };
+    case "failed": return { ...start, msg: "It stopped with an error, so phones can't connect." };
+    case "not_started": return { ...start, msg: "It should have started by now. Phones can't connect until it does." };
+    case "stuck": return { ...start, title: "The background service isn't responding", msg: "It's running, but it doesn't answer the app.", fix: "The background service needs a restart. Windows asks for permission first.", start: "Restart service" };
+    default: return { kind: "warn", title: "Please wait for the service to start…", msg: "This can take a few minutes after Windows starts. Phones connect by themselves once it's running." };
+  }
 }
 
 function describe(s) {
@@ -172,7 +192,7 @@ function renderStatus() {
   $("hero-title").textContent = d.title;
   $("hero-msg").textContent = d.msg;
   $("side-state").textContent = d.title;
-  $("hero-host").textContent = s?.public_address || "Not set up";
+  $("hero-host").textContent = s ? s.public_address || "Not set up" : "—";
   $("btn-copy-host").hidden = !s?.public_host;
   $("hero-version").textContent = s?.spool_version || "—";
   $("hero-uptime").textContent = s?.spool_state === "running" ? duration(s.uptime_secs) : "—";
@@ -182,8 +202,12 @@ function renderStatus() {
   $("ts-banner").hidden = !fixable;
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
   if (fixable) $("ts-text").textContent = d.fix;
+  $("btn-start-service").hidden = !fixable?.start;
+  if (fixable?.start) $("btn-start-service").textContent = fixable.start;
+  $("btn-restart").hidden = !s;
   $("btn-ts-signin").hidden = !fixable?.signin;
-  $("btn-ts-download").hidden = !fixable?.download;
+  $("btn-ts-setup").hidden = !fixable?.setup;
+  $("btn-ts-setup").textContent = fixable?.setup || "";
   $("btn-ts-funnel").hidden = !fixable?.funnel;
   $("btn-ts-recheck").hidden = !fixable?.recheck;
 
@@ -210,12 +234,12 @@ function renderStatus() {
   if (newer) $("btn-install-update").textContent = `Install ${u.latest_version} now`;
 }
 
+async function serviceStatus() {
+  return invoke("service_status").catch(() => ({ status: null, down: null }));
+}
+
 async function refresh(checkTailscale = false) {
-  try {
-    status = await invoke("service_status");
-  } catch {
-    status = null;
-  }
+  ({ status, down } = await serviceStatus());
   if (status?.public_host) {
     try { conn = await invoke("connectivity", { refresh: checkTailscale }); } catch { conn = null; }
   } else {
@@ -224,6 +248,18 @@ async function refresh(checkTailscale = false) {
   renderStatus();
 }
 
+$("btn-start-service").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    try {
+      await invoke("start_service");
+      toast("The service is running");
+    } catch (err) {
+      toast(errText(err), true);
+    }
+    await refresh(true);
+  })
+);
+$("btn-ts-setup").addEventListener("click", () => openWizard("tailscale"));
 $("btn-ts-funnel").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
@@ -239,7 +275,7 @@ $("btn-ts-funnel").addEventListener("click", (e) =>
 $("btn-ts-recheck").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     await refresh(true);
-    toast(problem(status)?.kind === "bad" ? "Still blocked" : "Phones can get through again");
+    toast({ ok: "Phones can get through", starting: "Not ready yet", blocked: "Still not reachable" }[conn?.reach?.state] || "Couldn't check just now");
   })
 );
 $("btn-ts-signin").addEventListener("click", (e) =>
@@ -259,10 +295,18 @@ $("btn-ts-signin").addEventListener("click", (e) =>
   })
 );
 
+let setupKnown = false; // whether the service has said if setup is finished
+async function poll() {
+  await refresh();
+  if (setupKnown || !status) return;
+  setupKnown = true;
+  if (!status.setup_complete && $("wizard").hidden) openWizard("welcome");
+}
+
 function startPolling() {
   clearInterval(pollTimer);
-  refresh();
-  pollTimer = setInterval(refresh, 3000);
+  poll();
+  pollTimer = setInterval(poll, 3000);
 }
 
 $("btn-restart").addEventListener("click", (e) =>
@@ -390,6 +434,7 @@ $("btn-save").addEventListener("click", (e) =>
   })
 );
 $("btn-rerun-ts").addEventListener("click", () => openWizard("tailscale"));
+$("btn-rerun-setup").addEventListener("click", () => openWizard("welcome"));
 $("btn-unpublish").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try { await invoke("tailscale_unpublish"); await loadSettings(); toast("Public address turned off"); } catch (err) { toast(errText(err), true); }
@@ -462,6 +507,12 @@ tauri.event.listen("app-update", (e) => showAppUpdate(e.payload));
 const STEPS = ["welcome", "service", "tailscale", "phone", "done"];
 
 function openWizard(step = "welcome") {
+  // Someone who has finished setup before can leave it at any step, and keeps their choices.
+  const again = !!status?.setup_complete;
+  $("w-close").hidden = !again;
+  addressReady = false;
+  movedOn = false;
+  if (again) invoke("autostart_enabled").then((on) => ($("w-autostart").checked = on)).catch(() => {});
   $("wizard").hidden = false;
   $("shell").hidden = true;
   goStep(step);
@@ -470,7 +521,9 @@ function closeWizard() {
   $("wizard").hidden = true;
   $("shell").hidden = false;
   show("overview");
+  refresh(true);
 }
+$("w-close").addEventListener("click", closeWizard);
 function goStep(step) {
   const idx = STEPS.indexOf(step);
   document.querySelectorAll(".step").forEach((s) => (s.hidden = s.dataset.step !== step));
@@ -482,6 +535,7 @@ function goStep(step) {
   if (step === "service") checkService();
   if (step === "tailscale") checkTailscale();
   if (step === "phone") loadWizardPhone();
+  if (step === "phone" || step === "done") followAddress();
 }
 document.querySelectorAll("[data-next]").forEach((b) => b.addEventListener("click", () => goStep(b.dataset.next)));
 
@@ -512,46 +566,147 @@ function tsLine(id, kind, showBtn) {
   if (btn) btn.hidden = !showBtn;
 }
 
-async function checkTailscale() {
-  $("w-ts-next").disabled = true;
-  const ts = await invoke("tailscale_status");
-  const signedIn = ts.backend_state === "Running";
-  tsLine("w-ts-install", ts.installed ? "ok" : "", !ts.installed);
-  $("w-ts-install").querySelector(".link").hidden = ts.installed;
-  tsLine("w-ts-login", signedIn ? "ok" : "", ts.installed && !signedIn);
-  const s = await invoke("get_settings").catch(() => null);
-  const published = !!(signedIn && s?.public_host);
-  tsLine("w-ts-publish", published ? "ok" : "", signedIn && !published);
-  if (published) {
-    $("w-ts-publish").children[1].textContent = `Published at ${publicAddress(s)}`;
-    await verifyPublic();
-  } else {
-    tsLine("w-ts-verify", "", false);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const lineText = (id, text) => {
+  const t = $(id).children[1];
+  if (t.textContent !== text) t.textContent = text;
+};
+
+// The sign-in line for each state Tailscale reports. `button` is null when there's nothing to click.
+function signInStep(ts, waiting) {
+  if (!ts.installed) return { kind: "", text: "Sign in to Tailscale (a free personal account works)", button: null };
+  if (!ts.answered || ts.backend_state === "NoState" || ts.backend_state === "Starting") return { kind: "busy", text: "Waiting for Tailscale to start…", button: null };
+  switch (ts.backend_state) {
+    case "Running": return { kind: "ok", text: ts.account ? `Signed in to Tailscale as ${ts.account}` : "Signed in to Tailscale", button: null };
+    case "NeedsMachineAuth": return { kind: "busy", text: "Signed in. This PC still has to be approved in Tailscale.", button: "Approve", approve: true };
+    case "Stopped": return { kind: "", text: "Tailscale is switched off", button: "Turn on" };
   }
-  return ts;
+  return waiting
+    ? { kind: "busy", text: "Waiting for you to sign in, in your browser or in Tailscale's own window", button: "Open the page again" }
+    : { kind: "", text: "Sign in to Tailscale (a free personal account works)", button: "Sign in" };
 }
 
-async function verifyPublic() {
-  const line = $("w-ts-verify");
-  setDot(line.querySelector(".dot"), "busy");
-  line.children[1].textContent = "Checking it's reachable from the internet…";
-  for (let i = 0; i < 12; i++) {
+let tsCheck = 0;
+let signingIn = false;
+let signIn = null;
+
+// How long to wait for a published address to answer before moving on to the phones.
+const ADDRESS_WAIT = 20000;
+let addressReady = false; // whether the public address answered when it was last checked
+let movedOn = false; // setup went on to the phones by itself, so it doesn't do that again after Back
+
+// Follows Tailscale for as long as its step is on screen, so signing in through Tailscale's own
+// window counts too. Continue needs a published spool. If its address doesn't answer yet, setup goes
+// on to the phones after a short wait, because phones keep trying by themselves.
+async function checkTailscale() {
+  const check = ++tsCheck;
+  const onScreen = () => check === tsCheck && !$("wizard").hidden && !document.querySelector('.step[data-step="tailscale"]').hidden;
+  const next = $("w-ts-next");
+  let reached = null; // the address that was reached
+  let since = null; // when checking that address began
+  next.disabled = true;
+  $("w-ts-switch-ask").hidden = true;
+  for (; onScreen(); await pause(3000)) {
+    let ts;
     try {
-      if (await invoke("verify_public")) {
-        setDot(line.querySelector(".dot"), "ok");
-        line.children[1].textContent = "Reachable from the internet";
-        $("w-ts-next").disabled = false;
-        return true;
-      }
+      ts = await invoke("tailscale_setup");
     } catch (e) {
-      line.children[1].textContent = errText(e);
+      if (onScreen()) { next.disabled = true; note(errText(e), true); }
+      continue;
     }
-    await new Promise((r) => setTimeout(r, 4000));
+    if (!onScreen()) return;
+    const running = ts.backend_state === "Running";
+    if (running && signingIn) {
+      signingIn = false;
+      note("");
+    }
+    tsLine("w-ts-install", ts.installed ? "ok" : "", !ts.installed);
+    $("w-ts-install").querySelector(".link").hidden = ts.installed;
+    signIn = signInStep(ts, signingIn);
+    lineText("w-ts-login", signIn.text);
+    tsLine("w-ts-login", signIn.kind, !!signIn.button);
+    if (signIn.button) $("w-ts-login-btn").textContent = signIn.button;
+    $("w-ts-switch").hidden = !(running || ts.backend_state === "NeedsMachineAuth");
+    lineText("w-ts-publish", ts.published ? `Published at ${ts.published}` : "Publish the spool with Funnel");
+    tsLine("w-ts-publish", ts.published ? "ok" : "", running && !ts.published);
+    if (!ts.published) {
+      reached = null;
+      since = null;
+      next.disabled = true;
+      lineText("w-ts-verify", "Check it's reachable from the internet");
+      tsLine("w-ts-verify", "", false);
+      continue;
+    }
+    if (reached === ts.published) continue;
+    reached = null;
+    next.disabled = !movedOn;
+    if (!since) lineText("w-ts-verify", "Checking it's reachable from the internet…");
+    since ??= Date.now();
+    tsLine("w-ts-verify", "busy", false);
+    let problem = null;
+    try {
+      await invoke("verify_public");
+    } catch (e) {
+      problem = errText(e);
+    }
+    if (!onScreen()) return;
+    addressReady = !problem;
+    if (!problem) {
+      reached = ts.published;
+      since = null;
+      lineText("w-ts-verify", "Reachable from the internet");
+      tsLine("w-ts-verify", "ok", false);
+      next.disabled = false;
+      continue;
+    }
+    lineText("w-ts-verify", `${problem} A new address can take up to 10 minutes. Still checking…`);
+    if (!movedOn && Date.now() - since >= ADDRESS_WAIT) {
+      movedOn = true;
+      goStep("phone");
+      return;
+    }
   }
-  setDot(line.querySelector(".dot"), "warn");
-  line.children[1].textContent = "Not reachable yet. New addresses can take a few minutes; you can continue and check later.";
-  $("w-ts-next").disabled = false;
-  return false;
+}
+
+let addressCheck = 0;
+// Says on the last two steps whether phones can connect already, and changes when they can.
+async function followAddress() {
+  const check = ++addressCheck;
+  const steps = ["phone", "done"].map((s) => document.querySelector(`.step[data-step="${s}"]`));
+  const onScreen = () => check === addressCheck && !$("wizard").hidden && steps.some((s) => !s.hidden);
+  let waited = !addressReady;
+  // `why`: a problem that waiting won't fix.
+  const render = (why) => {
+    const phone = $("w-phone-note");
+    phone.hidden = addressReady && !waited;
+    phone.classList.toggle("warn", !!why);
+    phone.textContent = addressReady ? "Your spool is ready. Phones can connect now."
+      : why ? `${why} You can add your phones anyway. They connect by themselves once this is fixed.`
+      : "Your spool is still starting up, and you can connect your phones while you wait. Knit may say \"Cannot be reached\" at first. That's fine: it keeps trying and connects by itself.";
+    const done = $("w-done-pending");
+    done.hidden = addressReady;
+    done.classList.toggle("warn", !!why);
+    done.textContent = why || "Your spool is still starting up. The Overview says Running once it's ready, and the phones you've added connect by themselves.";
+    $("w-done-title").textContent = addressReady ? "You're all set" : "Almost done";
+  };
+  render(null);
+  while (onScreen() && !addressReady) {
+    const ok = await invoke("verify_public").then(() => true, () => false);
+    let why = null;
+    if (!ok) {
+      const now = await invoke("connectivity", { refresh: false }).catch(() => null);
+      const ts = now?.tailscale?.state;
+      if (now?.reach?.state === "blocked" || (ts && ts !== "ok" && ts !== "expiring_soon")) {
+        conn = now;
+        const fresh = (await serviceStatus()).status;
+        why = fresh && problem(fresh)?.msg;
+      }
+    }
+    if (!onScreen()) return;
+    addressReady = ok;
+    render(why);
+    if (!ok) await pause(5000);
+  }
 }
 
 function note(text, warn = false) {
@@ -561,49 +716,86 @@ function note(text, warn = false) {
   n.hidden = !text;
 }
 
+const INSTALL_STEPS = {
+  preparing: "Getting ready to download Tailscale…",
+  downloading: "Downloading Tailscale…",
+  downloaded: "Tailscale is downloaded. If Windows asks for permission, choose Yes.",
+  permission: "Windows is asking for permission. Choose Yes to install Tailscale. If you don't see the question, look for a flashing icon on the taskbar.",
+  installing: "Installing Tailscale…",
+};
+// `p` is { step, percent }, or null to hide it. Without a percentage the bar just keeps moving.
+function installProgress(p) {
+  $("w-ts-progress").hidden = !p;
+  if (!p) return;
+  const text = $("w-ts-progress-text");
+  if (text.textContent !== INSTALL_STEPS[p.step]) text.textContent = INSTALL_STEPS[p.step];
+  const known = typeof p.percent === "number";
+  $("w-ts-progress-percent").textContent = known ? `${p.percent}%` : "";
+  if (known) $("w-ts-progress-bar").value = p.percent;
+  else $("w-ts-progress-bar").removeAttribute("value");
+}
+let installing = false;
+tauri.event.listen("tailscale-install", (e) => installing && installProgress(e.payload));
+
 $("w-ts-install-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    note("Installing Tailscale. Windows will ask for permission…");
+    note("");
+    installing = true;
+    installProgress({ step: "preparing" });
     try {
       await invoke("tailscale_install");
-      note("");
     } catch (err) {
-      note(`${errText(err)} Use the download page instead, then come back here.`, true);
+      note(errText(err), true);
+    } finally {
+      installing = false;
+      installProgress(null);
     }
-    await checkTailscale();
+    checkTailscale();
   })
 );
 $("w-ts-login-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    note("Finish signing in in your browser. This page updates by itself.");
-    try {
-      await invoke("tailscale_login");
-    } catch (err) {
-      note(errText(err), true);
+    if (signIn?.approve) {
+      await invoke("open_page", { page: "tailscale_admin" }).catch((err) => note(errText(err), true));
       return;
     }
-    for (let i = 0; i < 120; i++) {
-      const ts = await invoke("tailscale_status");
-      if (ts.backend_state === "Running") break;
-      await new Promise((r) => setTimeout(r, 2500));
-    }
     note("");
-    await checkTailscale();
+    try {
+      await invoke("tailscale_login");
+      signingIn = signIn?.button !== "Turn on";
+      if (signingIn) note("If your browser picks the wrong account, choose another one on the sign-in page, or close it and open it again here. Setup continues by itself once you're signed in.");
+    } catch (err) {
+      note(errText(err), true);
+    }
+    checkTailscale();
+  })
+);
+$("w-ts-switch").addEventListener("click", () => ($("w-ts-switch-ask").hidden = false));
+$("w-ts-switch-no").addEventListener("click", () => ($("w-ts-switch-ask").hidden = true));
+$("w-ts-switch-yes").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    note("");
+    signingIn = false;
+    try {
+      await invoke("tailscale_sign_out");
+      note("Signed out. Select Sign in to use a different account.");
+    } catch (err) {
+      note(errText(err), true);
+    }
+    checkTailscale();
   })
 );
 $("w-ts-publish-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     note("Turning on Funnel…");
     try {
-      const { address, changed } = await publish();
+      const { changed } = await publish();
       if (changed) note(ADDRESS_CHANGED, true);
       else if (!$("w-ts-note").classList.contains("warn")) note("");
-      $("w-ts-publish").children[1].textContent = `Published at ${address}`;
-      tsLine("w-ts-publish", "ok", false);
-      await verifyPublic();
     } catch (err) {
       note(errText(err), true);
     }
+    checkTailscale();
   })
 );
 tauri.event.listen("tailscale-warning", (e) => note(String(e.payload), true));
@@ -641,6 +833,7 @@ tauri.event.listen("navigate", (e) => {
 
 (async function init() {
   await refresh(true);
+  setupKnown = !!status;
   if (status && !status.setup_complete) {
     openWizard("welcome");
   } else {

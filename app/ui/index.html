@@ -44,8 +44,9 @@
 
         <div class="banner warn" id="ts-banner" hidden>
           <span id="ts-text"></span>
+          <button class="btn small" id="btn-start-service" hidden>Start service</button>
           <button class="btn small" id="btn-ts-signin" hidden>Sign in again</button>
-          <button class="btn small" id="btn-ts-download" data-page="tailscale_download" hidden>Get Tailscale</button>
+          <button class="btn small" id="btn-ts-setup" hidden></button>
           <button class="btn small" id="btn-ts-funnel" hidden>Turn Funnel back on</button>
           <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
         </div>
@@ -59,7 +60,7 @@
             </div>
           </div>
           <dl class="hero-meta">
-            <div><dt>Public address</dt><dd><span id="hero-host">Not set up</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
+            <div><dt>Public address</dt><dd><span id="hero-host">—</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
             <div><dt>Spool version</dt><dd id="hero-version">—</dd></div>
             <div><dt>Running for</dt><dd id="hero-uptime">—</dd></div>
           </dl>
@@ -139,6 +140,10 @@
             <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
             <input type="checkbox" id="s-autostart">
           </label>
+          <div class="row">
+            <span><b>Setup</b><small>Go through every step again. Your invite, messages and settings are kept.</small></span>
+            <button class="btn ghost small" id="btn-rerun-setup">Run setup again</button>
+          </div>
         </div>
         <div class="card form">
           <h2>Spool Updates</h2>
@@ -261,6 +266,7 @@
           <li data-step="phone">Phones</li>
           <li data-step="done">Done</li>
         </ol>
+        <button class="link" id="w-close" hidden>Close setup</button>
       </div>
 
       <div class="step" data-step="welcome">
@@ -293,12 +299,21 @@
             <button class="btn small" id="w-ts-install-btn">Install</button>
             <button class="link" data-page="tailscale_download">Download page</button></div>
           <div class="check-line" id="w-ts-login"><span class="dot"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
-            <button class="btn small" id="w-ts-login-btn">Sign in</button></div>
+            <button class="btn small" id="w-ts-login-btn">Sign in</button>
+            <button class="link" id="w-ts-switch" hidden>Use a different account</button></div>
           <div class="check-line" id="w-ts-publish"><span class="dot"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
             <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
           <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
         </div>
-        <div class="notice" id="w-ts-note" hidden></div>
+        <div class="notice" id="w-ts-progress" hidden>
+          <div class="progress-head"><span id="w-ts-progress-text" role="status"></span><span id="w-ts-progress-percent"></span></div>
+          <progress id="w-ts-progress-bar" max="100" aria-labelledby="w-ts-progress-text"></progress>
+        </div>
+        <div class="notice warn" id="w-ts-switch-ask" hidden>
+          <p>This signs this PC out of Tailscale and removes it from that account. Anything else you use Tailscale for on this PC stops until you sign in again.</p>
+          <div class="btn-row"><button class="btn small" id="w-ts-switch-yes">Sign out and switch</button><button class="btn ghost small" id="w-ts-switch-no">Cancel</button></div>
+        </div>
+        <div class="notice" id="w-ts-note" role="status" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="service">Back</button>
           <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
@@ -315,6 +330,7 @@
             <p class="muted">You can find this again any time under <b>Connect phones</b>.</p>
           </div>
         </div>
+        <div class="notice" id="w-phone-note" role="status" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="tailscale">Back</button>
           <button class="btn" data-next="done">Continue</button>
@@ -322,7 +338,8 @@
       </div>
 
       <div class="step" data-step="done" hidden>
-        <h1>You're all set</h1>
+        <h1 id="w-done-title">You're all set</h1>
+        <p class="notice" id="w-done-pending" hidden></p>
         <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>
