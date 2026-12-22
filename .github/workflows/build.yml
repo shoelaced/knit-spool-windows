@@ -98,7 +98,7 @@ jobs:
         # Tauri's build script stops if they're missing, but these checks don't use them.
         shell: pwsh
         run: |
-          foreach ($f in 'app/src-tauri/binaries/knit-spool-service-x86_64-pc-windows-msvc.exe', 'build/runtime/placeholder', 'build/spool/placeholder') {
+          foreach ($f in 'app/src-tauri/binaries/knit-spool-service-x86_64-pc-windows-msvc.exe', 'build/runtime/placeholder', 'build/spool/placeholder', 'build/licenses/placeholder') {
             New-Item -ItemType File -Force $f -Value placeholder | Out-Null
           }
       - name: Unit tests
@@ -137,6 +137,8 @@ jobs:
         run: |
           ./packaging/build-runtime.ps1
           ./packaging/check-modules.ps1
+      - name: Collect the license notices
+        run: node packaging/third-party-notices.js
 
       - name: Build the service
         shell: pwsh

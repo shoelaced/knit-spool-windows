@@ -92,10 +92,16 @@ doesn't, delete the file.
 Use **Settings → Apps → Installed apps** in Windows. This also turns off the spool's public address.
 Tailscale stays installed.
 
+Your settings, invite and stored messages are kept in case you install the app again. To remove them
+too, tick **Delete the application data** in the uninstaller.
+
 ## 🛠️ For developers
 
 See [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
 
 ## 📄 License
 
-AGPL-3.0-or-later, like Knit Spool itself.
+AGPL-3.0-or-later, like Knit Spool itself. The installer includes an unmodified copy of
+[Knit Spool](https://github.com/getknit/knit-spool), a Java runtime
+([Eclipse Temurin](https://github.com/adoptium/temurin21-binaries/releases)) and other open-source
+software. Their source code is at those links, and the app's About page has the full notices.

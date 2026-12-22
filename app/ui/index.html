@@ -37,15 +37,16 @@
           </div>
         </header>
 
-        <div class="banner" id="app-update-banner" hidden>
-          <span id="app-update-text"></span>
-          <button class="btn small" id="btn-app-update">Install</button>
+        <div class="banner app-update" hidden>
+          <span class="app-update-text"></span>
+          <button class="btn small btn-app-update">Install</button>
         </div>
 
         <div class="banner warn" id="ts-banner" hidden>
           <span id="ts-text"></span>
+          <button class="btn small" id="btn-start-service" hidden>Start service</button>
           <button class="btn small" id="btn-ts-signin" hidden>Sign in again</button>
-          <button class="btn small" id="btn-ts-download" data-page="tailscale_download" hidden>Get Tailscale</button>
+          <button class="btn small" id="btn-ts-setup" hidden></button>
           <button class="btn small" id="btn-ts-funnel" hidden>Turn Funnel back on</button>
           <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
         </div>
@@ -59,7 +60,7 @@
             </div>
           </div>
           <dl class="hero-meta">
-            <div><dt>Public address</dt><dd><span id="hero-host">Not set up</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
+            <div><dt>Public address</dt><dd><span id="hero-host">—</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
             <div><dt>Spool version</dt><dd id="hero-version">—</dd></div>
             <div><dt>Running for</dt><dd id="hero-uptime">—</dd></div>
           </dl>
@@ -76,7 +77,7 @@
 
         <div class="card">
           <div class="card-head">
-            <h2>Updates</h2>
+            <h2>Spool Updates</h2>
             <div class="actions">
               <button class="btn ghost small" id="btn-check-updates">Check now</button>
               <button class="btn small" id="btn-install-update" hidden>Install now</button>
@@ -139,9 +140,13 @@
             <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
             <input type="checkbox" id="s-autostart">
           </label>
+          <div class="row">
+            <span><b>Setup</b><small>Go through every step again. Your invite, messages and settings are kept.</small></span>
+            <button class="btn ghost small" id="btn-rerun-setup">Run setup again</button>
+          </div>
         </div>
         <div class="card form">
-          <h2>Updates</h2>
+          <h2>Spool Updates</h2>
           <label class="row toggle">
             <span><b>Install spool updates automatically</b><small>Downloads are checked against the release's published checksum. A version that fails to start is rolled back.</small></span>
             <input type="checkbox" id="s-auto">
@@ -207,16 +212,44 @@
         <header class="view-head"><h1>About</h1></header>
         <div class="card">
           <h2>Knit Spool for Windows</h2>
-          <p class="muted">An unofficial installer and tray app that runs the reference <button class="link" data-page="spool">Knit Spool</button> relay for <button class="link" data-page="knit">Knit</button> on this PC.</p>
+          <p class="muted">An unofficial app that installs and runs a spool for <button class="link" data-page="knit">Knit</button> on this PC. It isn't made by or affiliated with Knit.</p>
+          <div class="notice"><b>The spool is the official one, unmodified.</b> This app runs <button class="link" data-page="spool">Knit Spool</button> exactly as the Knit project releases it, and checks every copy against the project's published checksum before installing it.</div>
           <dl class="kv">
             <dt>App version</dt><dd id="about-app">—</dd>
             <dt>Service version</dt><dd id="about-service">—</dd>
             <dt>Spool version</dt><dd id="about-spool">—</dd>
           </dl>
-          <p class="muted">What the spool can see: which encrypted conversations are active, message sizes and timing, and the IP addresses of connecting phones. It never sees message contents, names or contacts.</p>
-          <p class="muted">Licensed AGPL-3.0-or-later. The spool runs unmodified upstream releases. <button class="link" data-page="project">Source code</button></p>
-          <div class="btn-row"><button class="btn ghost small" id="btn-check-app">Check for app updates</button></div>
+          <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" data-page="license">License</button> · <button class="link" data-page="project">Source code</button> · <button class="link" data-page="notices">Third-party notices</button></p>
+          <div class="btn-row">
+            <button class="btn ghost small" id="btn-check-app">Check for app updates</button>
+            <span class="muted" id="app-check-result" role="status"></span>
+          </div>
+          <div class="banner app-update" hidden>
+            <span class="app-update-text"></span>
+            <button class="btn small btn-app-update">Install</button>
+          </div>
         </div>
+        <details class="card prose">
+          <summary><h2>Privacy</h2></summary>
+          <p>This app has no ads or tracking, and it sends nothing to the people who make it.</p>
+          <h3>What stays on this PC</h3>
+          <p>Your settings, access key, logs, and the encrypted messages waiting for a phone. The spool normally deletes a message within 7 days. When the spool is updated, the app also keeps one backup of those encrypted messages until the next update.</p>
+          <h3>What your spool can see</h3>
+          <p>Which encrypted conversations are active, message sizes and timing, and the IP addresses of connecting phones. It never sees message contents, names or contacts. If you share your spool, this is also what you could see about the people who use it.</p>
+          <h3>What other services can see</h3>
+          <ul>
+            <li><b>Tailscale</b> carries the connection between phones and your spool. It can see that they connect, but not what they send.</li>
+            <li><b>Public certificate records</b> list your spool's web address, which includes this PC's name in Tailscale. Every secure website is listed the same way.</li>
+            <li><b>GitHub</b> sees this PC's IP address when the app checks for updates.</li>
+            <li><b>Cloudflare</b>, or Google if Cloudflare can't be reached, is asked for your spool's public address when the app checks that phones can connect.</li>
+          </ul>
+        </details>
+        <details class="card prose">
+          <summary><h2>No warranty</h2></summary>
+          <p>We work to keep this app secure and reliable, but no software is perfect. Like most free, open-source software, it's provided as is, with no warranty, and you use it at your own risk.</p>
+          <p>As far as the law allows, the people who make this app and Knit Spool aren't liable for anything that results from using them, such as lost messages, downtime or a security problem. You're responsible for how you use your spool and who you share it with.</p>
+          <p>This is a summary. The full terms are in sections 15 to 17 of the <button class="link" data-page="license">license</button>.</p>
+        </details>
       </section>
     </main>
   </div>
@@ -233,6 +266,7 @@
           <li data-step="phone">Phones</li>
           <li data-step="done">Done</li>
         </ol>
+        <button class="link" id="w-close" hidden>Close setup</button>
       </div>
 
       <div class="step" data-step="welcome">
@@ -265,12 +299,21 @@
             <button class="btn small" id="w-ts-install-btn">Install</button>
             <button class="link" data-page="tailscale_download">Download page</button></div>
           <div class="check-line" id="w-ts-login"><span class="dot"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
-            <button class="btn small" id="w-ts-login-btn">Sign in</button></div>
+            <button class="btn small" id="w-ts-login-btn">Sign in</button>
+            <button class="link" id="w-ts-switch" hidden>Use a different account</button></div>
           <div class="check-line" id="w-ts-publish"><span class="dot"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
             <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
           <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
         </div>
-        <div class="notice" id="w-ts-note" hidden></div>
+        <div class="notice" id="w-ts-progress" hidden>
+          <div class="progress-head"><span id="w-ts-progress-text" role="status"></span><span id="w-ts-progress-percent"></span></div>
+          <progress id="w-ts-progress-bar" max="100" aria-labelledby="w-ts-progress-text"></progress>
+        </div>
+        <div class="notice warn" id="w-ts-switch-ask" hidden>
+          <p>This signs this PC out of Tailscale and removes it from that account. Anything else you use Tailscale for on this PC stops until you sign in again.</p>
+          <div class="btn-row"><button class="btn small" id="w-ts-switch-yes">Sign out and switch</button><button class="btn ghost small" id="w-ts-switch-no">Cancel</button></div>
+        </div>
+        <div class="notice" id="w-ts-note" role="status" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="service">Back</button>
           <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
@@ -287,6 +330,7 @@
             <p class="muted">You can find this again any time under <b>Connect phones</b>.</p>
           </div>
         </div>
+        <div class="notice" id="w-phone-note" role="status" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="tailscale">Back</button>
           <button class="btn" data-next="done">Continue</button>
@@ -294,7 +338,8 @@
       </div>
 
       <div class="step" data-step="done" hidden>
-        <h1>You're all set</h1>
+        <h1 id="w-done-title">You're all set</h1>
+        <p class="notice" id="w-done-pending" hidden></p>
         <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>

@@ -7,7 +7,7 @@ Write-Host "installer: $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) 
 $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
 $dir = Join-Path $env:ProgramFiles 'Knit Spool'
-foreach ($f in 'knit-spool-tray.exe', 'knit-spool-service.exe', 'runtime/bin/java.exe') {
+foreach ($f in 'knit-spool-tray.exe', 'knit-spool-service.exe', 'runtime/bin/java.exe', 'runtime/legal/java.base/LICENSE', 'licenses/LICENSE.txt', 'licenses/THIRD-PARTY-NOTICES.txt') {
   if (-not (Test-Path (Join-Path $dir $f))) { throw "missing after install: $f" }
 }
 $svc = Get-Service KnitSpool
@@ -53,10 +53,69 @@ if (@(Get-CimInstance Win32_Service -Filter "Name LIKE 'KnitSpool%'").Count -ne 
 if (@(Get-NetFirewallRule -DisplayName 'Knit Spool*').Count -ne 2) { throw 'expected one incoming and one outgoing firewall rule after reinstall' }
 Write-Host "reinstall over the top OK: old files gone, settings kept, one service, one firewall rule each way"
 
-$p = Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
-Start-Sleep -Seconds 5
-if (Get-Service KnitSpool -ErrorAction SilentlyContinue) { throw 'service still registered after uninstall' }
-if (Get-NetFirewallRule -DisplayName 'Knit Spool - block inbound connections to the spool' -ErrorAction SilentlyContinue) { throw 'firewall rule left after uninstall' }
-if (Get-NetFirewallRule -DisplayName 'Knit Spool*' -ErrorAction SilentlyContinue) { throw 'another firewall rule left after uninstall' }
-if (Test-Path $dir) { Get-ChildItem $dir -Recurse | ForEach-Object { Write-Host "left: $($_.FullName)" }; throw 'install folder left after uninstall' }
+# Everything the app keeps: the service's data, the signed-in user's folders and sign-in entry.
+$data = Join-Path $env:ProgramData 'KnitSpool'
+$id = (Get-Content (Join-Path $root 'app/src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json).identifier
+$userDirs = (Join-Path $env:APPDATA $id), (Join-Path $env:LOCALAPPDATA $id)
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+function Get-Config { Get-Content (Join-Path $data 'config.json') -Raw | ConvertFrom-Json }
+function Get-RunEntry($key) { (Get-ItemProperty $key -Name 'Knit Spool' -ErrorAction SilentlyContinue).'Knit Spool' }
+function Install-Again($when) {
+  $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "installing $when exited $($p.ExitCode)" }
+  if (-not (Wait-Healthy)) { Get-Content "$data/logs/*.log" -Tail 60; throw "spool not healthy after installing $when" }
+}
+function Uninstall-App([string[]]$options) {
+  # The uninstaller continues in a copy of itself, so wait for its results instead of its exit.
+  Start-Process (Join-Path $dir 'uninstall.exe') -ArgumentList $options -Wait
+  $uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Knit Spool'
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline -and ((Test-Path $dir) -or (Test-Path $uninstallKey) -or (Get-Process 'Un_*', 'Au_*' -ErrorAction SilentlyContinue))) { Start-Sleep -Seconds 1 }
+  if (Get-Service KnitSpool -ErrorAction SilentlyContinue) { throw 'service still registered after uninstall' }
+  if (Get-NetFirewallRule -DisplayName 'Knit Spool*' -ErrorAction SilentlyContinue) { throw 'a firewall rule was left after uninstall' }
+  if (Test-Path $dir) { Get-ChildItem $dir -Recurse | ForEach-Object { Write-Host "left: $($_.FullName)" }; throw 'install folder left after uninstall' }
+}
+
+# Finish setup, as the app does, so it's clear whether an uninstall kept or removed that.
+Stop-Service KnitSpool
+$c = Get-Config
+$c.settings.setup_complete = $true
+$token = $c.token
+[IO.File]::WriteAllText((Join-Path $data 'config.json'), ($c | ConvertTo-Json -Depth 10))
+Start-Service KnitSpool
+if (-not (Wait-Healthy)) { throw 'spool not healthy after finishing setup' }
+
+Uninstall-App '/S'
+$c = Get-Config
+if ($c.token -ne $token -or -not $c.settings.setup_complete) { throw 'a plain uninstall changed the settings' }
+if (-not (Get-ChildItem (Join-Path $data 'data') -File)) { throw 'a plain uninstall removed the stored messages' }
+Install-Again 'after a plain uninstall'
+$c = Get-Config
+if ($c.token -ne $token -or -not $c.settings.setup_complete) { throw 'settings lost after a plain uninstall and a new install' }
+Write-Host 'plain uninstall OK: settings and messages kept'
+
+# "Delete the application data", with the app open so that its real window data exists.
+Start-Process (Join-Path $dir 'knit-spool-tray.exe')
+$deadline = (Get-Date).AddSeconds(60)
+while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { Start-Sleep -Seconds 1 }
+if (-not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { throw 'the app never opened its window' }
+New-Item -ItemType Directory -Force $userDirs[0] | Out-Null
+Set-Content (Join-Path $userDirs[0] 'start-at-login') ''
+foreach ($key in $runKey, $approvedKey) {
+  if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+  Set-ItemProperty $key -Name 'Knit Spool' -Value 'x'
+}
+Uninstall-App '/S', '/DELETEAPPDATA'
+foreach ($left in @($data) + $userDirs) {
+  if (Test-Path $left) { Get-ChildItem $left -Recurse -Force | Select-Object -First 40 | ForEach-Object { Write-Host "left: $($_.FullName)" }; throw "left after deleting the application data: $left" }
+}
+foreach ($key in $runKey, $approvedKey) { if (Get-RunEntry $key) { throw "sign-in entry left in $key" } }
+Install-Again 'after deleting the application data'
+$c = Get-Config
+if ($c.token -eq $token -or $c.settings.setup_complete) { throw 'a new install after deleting the application data did not start from scratch' }
+Write-Host 'uninstall with data deleted OK: nothing left, and a new install starts setup again'
+
+Uninstall-App '/S', '/DELETEAPPDATA'
+if (Test-Path $data) { throw 'data left after the last uninstall' }
 Write-Host "uninstalled cleanly"

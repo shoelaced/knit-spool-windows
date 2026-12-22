@@ -8,6 +8,7 @@ Locally on Windows: JDK 21, Rust, Node.
 ```powershell
 ./packaging/fetch-spool.ps1      # pinned in packaging/spool-version.txt, checksum-verified
 ./packaging/build-runtime.ps1    # jlink runtime from packaging/runtime-modules.txt
+node packaging/third-party-notices.js  # license texts, into build/licenses
 cargo build --release -p ksw-service
 copy target\release\knit-spool-service.exe app\src-tauri\binaries\knit-spool-service-x86_64-pc-windows-msvc.exe
 npm ci --ignore-scripts --prefix packaging/tauri-cli

@@ -18,6 +18,8 @@ pub struct TsStatus {
     /// This PC's MagicDNS name, e.g. `my-pc.example.ts.net`.
     pub dns_name: Option<String>,
     pub tailnet: Option<String>,
+    /// The account this PC is signed in with, usually an email address.
+    pub account: Option<String>,
     pub version: Option<String>,
     /// True when `tailscale status` answered, i.e. Tailscale's background service is running.
     pub answered: bool,
@@ -129,6 +131,7 @@ pub async fn status() -> TsStatus {
         backend_state: None,
         dns_name: None,
         tailnet: None,
+        account: None,
         version: None,
         answered: false,
         key_expiry: None,
@@ -151,26 +154,42 @@ pub async fn status() -> TsStatus {
                 .map(|d| d.trim_end_matches('.').to_lowercase())
                 .filter(|d| ksw_common::config::is_host_name(d));
             s.tailnet = v["CurrentTailnet"]["Name"].as_str().map(str::to_string);
+            s.account = account(&v);
         }
     }
     s
 }
 
-/// Signs this PC in to Tailscale again, or renews a sign-in that is about to expire, and returns
-/// the sign-in page's address (Tailscale usually opens it in the browser itself as well).
+/// The sign-in name of this PC's own user in `tailscale status --json`.
+fn account(status: &serde_json::Value) -> Option<String> {
+    let id = status["Self"]["UserID"].as_i64()?.to_string();
+    let name = status["User"][&id]["LoginName"].as_str()?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Signs this PC in to Tailscale, or renews a sign-in that is about to expire, and returns the
+/// sign-in page's address (Tailscale usually opens it in the browser itself as well).
+///
+/// A sign-in that works is left alone. Renewing it takes Tailscale offline until the browser part
+/// is finished, so doing that when someone has just signed in through Tailscale's own window would
+/// undo it if they then closed the page.
 ///
 /// This never uses `tailscale login`, which starts a fresh profile: that would register the PC as
 /// a new device with a different address and drop the Funnel setup. A bare `tailscale up` signs the
 /// existing profile back in without changing any setting; `--force-reauth` renews a sign-in that
 /// still works.
 pub async fn sign_in() -> Result<Option<String>, String> {
-    let running = status().await.backend_state.as_deref() == Some("Running");
-    if !running {
-        return match start_auth(&["up"]).await? {
-            Auth::Url(u) => Ok(u),
-            Auth::Exited(out) if out.trim().is_empty() => Ok(None),
-            Auth::Exited(out) => Err(format!("Tailscale: {}", out.trim())),
-        };
+    let ts = status().await;
+    match sign_in_kind(&ts, time::OffsetDateTime::now_utc()) {
+        SignIn::NotNeeded => return Ok(None),
+        SignIn::Up => {
+            return match start_auth(&["up"]).await? {
+                Auth::Url(u) => Ok(u),
+                Auth::Exited(out) if out.trim().is_empty() => Ok(None),
+                Auth::Exited(out) => Err(format!("Tailscale: {}", out.trim())),
+            }
+        }
+        SignIn::Renew => {}
     }
     match start_auth(&["up", "--force-reauth"]).await? {
         Auth::Url(u) => Ok(u),
@@ -186,6 +205,36 @@ pub async fn sign_in() -> Result<Option<String>, String> {
                 Auth::Exited(out) => Err(format!("Tailscale: {}", out.trim())),
             }
         }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum SignIn {
+    NotNeeded,
+    /// Signed out or switched off.
+    Up,
+    /// Signed in, but expired or about to be.
+    Renew,
+}
+
+fn sign_in_kind(ts: &TsStatus, now: time::OffsetDateTime) -> SignIn {
+    if ts.backend_state.as_deref() != Some("Running") {
+        return SignIn::Up;
+    }
+    match ts.health(now) {
+        Health::Expired | Health::ExpiringSoon { .. } => SignIn::Renew,
+        _ => SignIn::NotNeeded,
+    }
+}
+
+/// Signs this PC out, so the next sign-in can use any account. This removes the PC from the old
+/// account's network, and the spool's address there stops working.
+pub async fn sign_out() -> Result<(), String> {
+    let (ok, _, err) = output(&["logout"], Duration::from_secs(30)).await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(clean(&err, "Tailscale couldn't sign out."))
     }
 }
 
@@ -431,6 +480,7 @@ mod tests {
             backend_state: Some(state.into()),
             dns_name: None,
             tailnet: None,
+            account: None,
             version: None,
             answered: true,
             key_expiry: expiry.map(str::to_string),
@@ -484,6 +534,32 @@ mod tests {
         assert_eq!(down.health(now), Health::NotRunning);
         down.installed = false;
         assert_eq!(down.health(now), Health::NotInstalled);
+    }
+
+    #[test]
+    fn a_working_sign_in_is_left_alone() {
+        let now = time::macros::datetime!(2026-12-22 00:00 UTC);
+        let kind = |state, expiry| sign_in_kind(&ts(state, expiry), now);
+        assert_eq!(kind("Running", None), SignIn::NotNeeded);
+        assert_eq!(
+            kind("Running", Some("2027-06-01T00:00:00Z")),
+            SignIn::NotNeeded
+        );
+        assert_eq!(kind("Running", Some("2026-12-23T00:00:00Z")), SignIn::Renew);
+        assert_eq!(kind("Running", Some("2026-12-21T00:00:00Z")), SignIn::Renew);
+        for state in ["NeedsLogin", "Stopped", "NoState"] {
+            assert_eq!(kind(state, None), SignIn::Up);
+        }
+    }
+
+    #[test]
+    fn signed_in_account() {
+        let v = serde_json::json!({
+            "Self": { "UserID": 12 },
+            "User": { "12": { "LoginName": "a@example.com" }, "13": { "LoginName": "b@example.com" } }
+        });
+        assert_eq!(account(&v).as_deref(), Some("a@example.com"));
+        assert_eq!(account(&serde_json::json!({ "Self": {} })), None);
     }
 
     #[test]

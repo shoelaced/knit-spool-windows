@@ -6,6 +6,8 @@
 //! - `uninstall`: (elevated) stop and remove the service. `--purge` also deletes its data.
 //! - `unpublish`: turn off the app's own public address in Tailscale, before uninstalling.
 //! - `stop`: (elevated) stop the service and wait, so the installer can replace files.
+//! - `start`: (elevated, by the app's "Start service" button) repair the registration, start the
+//!   service and wait until it runs.
 //! - `console`: run the same host in the foreground, for development and tests.
 
 mod app;
@@ -159,6 +161,8 @@ fn main() {
         "run" => winsvc::dispatch().map_err(|e| format!("not started by the service manager: {e}")),
         #[cfg(windows)]
         "stop" => winsvc::stop(),
+        #[cfg(windows)]
+        "start" => winsvc::repair_and_start(),
         "install" => install(),
         "uninstall" => uninstall(args.iter().any(|a| a == "--purge")),
         "unpublish" => tokio::runtime::Builder::new_current_thread()
@@ -180,7 +184,8 @@ fn main() {
                 }))
             }),
         _ => Err(
-            "usage: knit-spool-service <install|uninstall [--purge]|unpublish|stop|console>".into(),
+            "usage: knit-spool-service <install|uninstall [--purge]|unpublish|stop|start|console>"
+                .into(),
         ),
     };
     if let Err(e) = result {
