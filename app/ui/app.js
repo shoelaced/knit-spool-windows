@@ -467,7 +467,8 @@ function closeWizard() {
   refresh(true);
 }
 $("w-close").addEventListener("click", closeWizard);
-function goStep(step) {
+// `pending`: setup ends without a public address that works yet.
+function goStep(step, pending = false) {
   const idx = STEPS.indexOf(step);
   document.querySelectorAll(".step").forEach((s) => (s.hidden = s.dataset.step !== step));
   document.querySelectorAll("#wizard-steps li").forEach((li) => {
@@ -478,6 +479,10 @@ function goStep(step) {
   if (step === "service") checkService();
   if (step === "tailscale") checkTailscale();
   if (step === "phone") loadWizardPhone();
+  if (step === "done") {
+    $("w-done-pending").hidden = !pending;
+    $("w-done-title").textContent = pending ? "Almost done" : "You're all set";
+  }
 }
 document.querySelectorAll("[data-next]").forEach((b) => b.addEventListener("click", () => goStep(b.dataset.next)));
 
@@ -508,53 +513,99 @@ function tsLine(id, kind, showBtn) {
   if (btn) btn.hidden = !showBtn;
 }
 
-async function checkTailscale() {
-  $("w-ts-next").disabled = true;
-  const ts = await invoke("tailscale_status");
-  const signedIn = ts.backend_state === "Running";
-  tsLine("w-ts-install", ts.installed ? "ok" : "", !ts.installed);
-  $("w-ts-install").querySelector(".link").hidden = ts.installed;
-  tsLine("w-ts-login", signedIn ? "ok" : "", ts.installed && !signedIn);
-  const s = await invoke("get_settings").catch(() => null);
-  let published = !!(signedIn && s?.public_host);
-  if (published) {
-    // The address may be from before Tailscale was reinstalled or Funnel was switched off.
-    const now = await invoke("connectivity", { refresh: true }).catch(() => null);
-    published = now?.tailscale?.state !== "funnel_off";
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const lineText = (id, text) => {
+  const t = $(id).children[1];
+  if (t.textContent !== text) t.textContent = text;
+};
+
+// The sign-in line for each state Tailscale reports. `button` is null when there's nothing to click.
+function signInStep(ts, waiting) {
+  if (!ts.installed) return { kind: "", text: "Sign in to Tailscale (a free personal account works)", button: null };
+  if (!ts.answered || ts.backend_state === "NoState" || ts.backend_state === "Starting") return { kind: "busy", text: "Waiting for Tailscale to start…", button: null };
+  switch (ts.backend_state) {
+    case "Running": return { kind: "ok", text: ts.account ? `Signed in to Tailscale as ${ts.account}` : "Signed in to Tailscale", button: null };
+    case "NeedsMachineAuth": return { kind: "busy", text: "Signed in. This PC still has to be approved in Tailscale.", button: "Approve", approve: true };
+    case "Stopped": return { kind: "", text: "Tailscale is switched off", button: "Turn on" };
   }
-  tsLine("w-ts-publish", published ? "ok" : "", signedIn && !published);
-  if (published) {
-    $("w-ts-publish").children[1].textContent = `Published at ${publicAddress(s)}`;
-    await verifyPublic();
-  } else {
-    $("w-ts-publish").children[1].textContent = "Publish the spool with Funnel";
-    $("w-ts-verify").children[1].textContent = "Check it's reachable from the internet";
-    tsLine("w-ts-verify", "", false);
-  }
-  return ts;
+  return waiting
+    ? { kind: "busy", text: "Waiting for you to sign in, in your browser or in Tailscale's own window", button: "Open the page again" }
+    : { kind: "", text: "Sign in to Tailscale (a free personal account works)", button: "Sign in" };
 }
 
-async function verifyPublic() {
-  const line = $("w-ts-verify");
-  setDot(line.querySelector(".dot"), "busy");
-  line.children[1].textContent = "Checking it's reachable from the internet…";
-  for (let i = 0; i < 12; i++) {
+let tsCheck = 0;
+let signingIn = false;
+let signIn = null;
+
+// Follows Tailscale for as long as its step is on screen, so signing in through Tailscale's own
+// window counts too. Continue works only while the spool is published and answers from the internet.
+async function checkTailscale() {
+  const check = ++tsCheck;
+  const onScreen = () => check === tsCheck && !$("wizard").hidden && !document.querySelector('.step[data-step="tailscale"]').hidden;
+  const next = $("w-ts-next");
+  let reached = null; // the address that was reached
+  let tries = 0;
+  next.disabled = true;
+  $("w-ts-later").hidden = true;
+  $("w-ts-switch-ask").hidden = true;
+  for (; onScreen(); await pause(3000)) {
+    let ts;
     try {
-      if (await invoke("verify_public")) {
-        setDot(line.querySelector(".dot"), "ok");
-        line.children[1].textContent = "Reachable from the internet";
-        $("w-ts-next").disabled = false;
-        return true;
-      }
+      ts = await invoke("tailscale_setup");
     } catch (e) {
-      line.children[1].textContent = errText(e);
+      if (onScreen()) { next.disabled = true; note(errText(e), true); }
+      continue;
     }
-    await new Promise((r) => setTimeout(r, 4000));
+    if (!onScreen()) return;
+    const running = ts.backend_state === "Running";
+    if (running && signingIn) {
+      signingIn = false;
+      note("");
+    }
+    tsLine("w-ts-install", ts.installed ? "ok" : "", !ts.installed);
+    $("w-ts-install").querySelector(".link").hidden = ts.installed;
+    signIn = signInStep(ts, signingIn);
+    lineText("w-ts-login", signIn.text);
+    tsLine("w-ts-login", signIn.kind, !!signIn.button);
+    if (signIn.button) $("w-ts-login-btn").textContent = signIn.button;
+    $("w-ts-switch").hidden = !(running || ts.backend_state === "NeedsMachineAuth");
+    lineText("w-ts-publish", ts.published ? `Published at ${ts.published}` : "Publish the spool with Funnel");
+    tsLine("w-ts-publish", ts.published ? "ok" : "", running && !ts.published);
+    if (!ts.published) {
+      reached = null;
+      tries = 0;
+      next.disabled = true;
+      $("w-ts-later").hidden = true;
+      lineText("w-ts-verify", "Check it's reachable from the internet");
+      tsLine("w-ts-verify", "", false);
+      continue;
+    }
+    if (reached === ts.published) continue;
+    reached = null;
+    next.disabled = true;
+    if (!tries) lineText("w-ts-verify", "Checking it's reachable from the internet…");
+    tsLine("w-ts-verify", tries > 12 ? "warn" : "busy", false);
+    let problem = null;
+    try {
+      await invoke("verify_public");
+    } catch (e) {
+      problem = errText(e);
+    }
+    if (!onScreen()) return;
+    if (!problem) {
+      reached = ts.published;
+      tries = 0;
+      lineText("w-ts-verify", "Reachable from the internet");
+      tsLine("w-ts-verify", "ok", false);
+      next.disabled = false;
+      $("w-ts-later").hidden = true;
+      continue;
+    }
+    tries++;
+    lineText("w-ts-verify", `${problem} A new address can take up to 10 minutes. Still checking…`);
+    // Don't hold anyone here for good: something outside setup, such as a VPN, may be in the way.
+    $("w-ts-later").hidden = tries < 5;
   }
-  setDot(line.querySelector(".dot"), "warn");
-  line.children[1].textContent = "Not reachable yet. New addresses can take a few minutes; you can continue and check later.";
-  $("w-ts-next").disabled = false;
-  return false;
 }
 
 function note(text, warn = false) {
@@ -598,40 +649,53 @@ $("w-ts-install-btn").addEventListener("click", (e) =>
       installing = false;
       installProgress(null);
     }
-    await checkTailscale();
+    checkTailscale();
   })
 );
 $("w-ts-login-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    note("Finish signing in in your browser. This page updates by itself.");
-    try {
-      await invoke("tailscale_login");
-    } catch (err) {
-      note(errText(err), true);
+    if (signIn?.approve) {
+      await invoke("open_page", { page: "tailscale_admin" }).catch((err) => note(errText(err), true));
       return;
     }
-    for (let i = 0; i < 120; i++) {
-      const ts = await invoke("tailscale_status");
-      if (ts.backend_state === "Running") break;
-      await new Promise((r) => setTimeout(r, 2500));
-    }
     note("");
-    await checkTailscale();
+    try {
+      await invoke("tailscale_login");
+      signingIn = signIn?.button !== "Turn on";
+      if (signingIn) note("If your browser picks the wrong account, choose another one on the sign-in page, or close it and open it again here. Setup continues by itself once you're signed in.");
+    } catch (err) {
+      note(errText(err), true);
+    }
+    checkTailscale();
   })
 );
+$("w-ts-switch").addEventListener("click", () => ($("w-ts-switch-ask").hidden = false));
+$("w-ts-switch-no").addEventListener("click", () => ($("w-ts-switch-ask").hidden = true));
+$("w-ts-switch-yes").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    note("");
+    signingIn = false;
+    try {
+      await invoke("tailscale_sign_out");
+      note("Signed out. Select Sign in to use a different account.");
+    } catch (err) {
+      note(errText(err), true);
+    }
+    checkTailscale();
+  })
+);
+$("w-ts-later").addEventListener("click", () => goStep("done", true));
 $("w-ts-publish-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     note("Turning on Funnel…");
     try {
-      const { address, changed } = await publish();
+      const { changed } = await publish();
       if (changed) note(ADDRESS_CHANGED, true);
       else if (!$("w-ts-note").classList.contains("warn")) note("");
-      $("w-ts-publish").children[1].textContent = `Published at ${address}`;
-      tsLine("w-ts-publish", "ok", false);
-      await verifyPublic();
     } catch (err) {
       note(errText(err), true);
     }
+    checkTailscale();
   })
 );
 tauri.event.listen("tailscale-warning", (e) => note(String(e.payload), true));

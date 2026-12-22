@@ -270,7 +270,8 @@
             <button class="btn small" id="w-ts-install-btn">Install</button>
             <button class="link" data-page="tailscale_download">Download page</button></div>
           <div class="check-line" id="w-ts-login"><span class="dot"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
-            <button class="btn small" id="w-ts-login-btn">Sign in</button></div>
+            <button class="btn small" id="w-ts-login-btn">Sign in</button>
+            <button class="link" id="w-ts-switch" hidden>Use a different account</button></div>
           <div class="check-line" id="w-ts-publish"><span class="dot"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
             <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
           <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
@@ -279,8 +280,13 @@
           <div class="progress-head"><span id="w-ts-progress-text" role="status"></span><span id="w-ts-progress-percent"></span></div>
           <progress id="w-ts-progress-bar" max="100" aria-labelledby="w-ts-progress-text"></progress>
         </div>
-        <div class="notice" id="w-ts-note" hidden></div>
+        <div class="notice warn" id="w-ts-switch-ask" hidden>
+          <p>This signs this PC out of Tailscale and removes it from that account. Anything else you use Tailscale for on this PC stops until you sign in again.</p>
+          <div class="btn-row"><button class="btn small" id="w-ts-switch-yes">Sign out and switch</button><button class="btn ghost small" id="w-ts-switch-no">Cancel</button></div>
+        </div>
+        <div class="notice" id="w-ts-note" role="status" hidden></div>
         <div class="wizard-actions">
+          <button class="link" id="w-ts-later" hidden>Connect phones later</button>
           <button class="btn ghost" data-next="service">Back</button>
           <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
         </div>
@@ -303,7 +309,8 @@
       </div>
 
       <div class="step" data-step="done" hidden>
-        <h1>You're all set</h1>
+        <h1 id="w-done-title">You're all set</h1>
+        <p class="notice warn" id="w-done-pending" hidden>Phones can't reach your spool yet. The Overview shows what's wrong and when it works. After that, add your phones under Connect phones.</p>
         <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>

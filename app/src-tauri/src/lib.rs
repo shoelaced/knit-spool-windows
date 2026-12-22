@@ -155,9 +155,33 @@ async fn connection_info() -> Res<Option<Connection>> {
 
 // ---- commands: Tailscale ----
 
+#[derive(Serialize)]
+struct TailscaleSetup {
+    #[serde(flatten)]
+    status: tailscale::TsStatus,
+    /// The spool's public address, if Tailscale publishes the spool there right now.
+    published: Option<String>,
+}
+
+/// How far the Tailscale part of setup is, from what Tailscale itself says now.
 #[tauri::command]
-async fn tailscale_status() -> tailscale::TsStatus {
-    tailscale::status().await
+async fn tailscale_setup() -> Res<TailscaleSetup> {
+    let status = tailscale::status().await;
+    let mut published = None;
+    if status.backend_state.as_deref() == Some("Running") {
+        let s = get_settings().await?;
+        if let (Some(host), Some(address)) = (&s.public_host, s.public_address()) {
+            // After signing in with another account this PC has another name, and the old one is
+            // no longer its address.
+            if status.dns_name.as_deref() == Some(host)
+                && tailscale::funnel_on(host, s.public_port, s.published_local_port()).await
+                    == Some(true)
+            {
+                published = Some(address);
+            }
+        }
+    }
+    Ok(TailscaleSetup { status, published })
 }
 
 /// Installs Tailscale with winget (Windows asks for permission), and tells the page how far along
@@ -179,6 +203,11 @@ async fn tailscale_login(app: AppHandle) -> Res<()> {
         let _ = app.opener().open_url(url, None::<&str>);
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn tailscale_sign_out() -> Res<()> {
+    tailscale::sign_out().await
 }
 
 /// Waits for the spool to run on the port in the settings, and returns that port. The service has
@@ -604,10 +633,11 @@ pub fn run() {
             finish_token_rotation,
             get_logs,
             connection_info,
-            tailscale_status,
+            tailscale_setup,
             connectivity,
             tailscale_install,
             tailscale_login,
+            tailscale_sign_out,
             tailscale_publish,
             tailscale_unpublish,
             verify_public,
