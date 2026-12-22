@@ -1,0 +1,20 @@
+# Suggests updates to the pinned build tools, once a week and in one pull request for each group.
+# The cooldown leaves time for a bad release to be noticed before it's suggested here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /packaging/tauri-cli
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

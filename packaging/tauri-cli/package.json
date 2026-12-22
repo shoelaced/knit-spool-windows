@@ -1,0 +1,8 @@
+{
+  "name": "knit-spool-windows-tauri-cli",
+  "private": true,
+  "description": "Pins the Tauri CLI that builds the installer. package-lock.json holds its checksums.",
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
