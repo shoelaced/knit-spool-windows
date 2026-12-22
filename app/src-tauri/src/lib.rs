@@ -670,9 +670,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(winservice::Missing::default())
         .manage(TrayState::default())
         .manage(watch::Watch::default())
-        .manage(winservice::Missing::default())
         .setup(|app| {
             let handle = app.handle().clone();
             restore_autostart(&handle);
