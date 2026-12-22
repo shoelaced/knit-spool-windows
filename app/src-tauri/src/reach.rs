@@ -25,6 +25,9 @@ pub enum Reach {
     Ok,
     /// The public address didn't lead back to the spool.
     Blocked { detail: String },
+    /// The same, but the address was published only minutes ago and may just not be ready yet.
+    /// `check` never returns this; the watch does, because it knows when that was.
+    Starting { detail: String },
     /// Couldn't test (for example, this PC has no internet connection right now).
     Unknown { detail: String },
 }
@@ -75,15 +78,24 @@ fn lookup(host: &str) -> Result<Vec<IpAddr>, String> {
             .filter_map(|a| a["data"].as_str()?.parse::<IpAddr>().ok())
             .collect())
     };
-    let mut last = String::new();
+    let mut result = Err(String::new());
     for server in ["https://1.1.1.1/dns-query", "https://8.8.8.8/resolve"] {
-        match query(server, "A") {
-            Ok(v4) if !v4.is_empty() => return Ok(v4),
-            Ok(_) => return query(server, "AAAA"),
-            Err(e) => last = e,
+        for kind in ["A", "AAAA"] {
+            match query(server, kind) {
+                Ok(ips) if !ips.is_empty() => return Ok(ips),
+                // Ask the other service too: one that was asked before the address existed keeps
+                // answering "no such name" for a while.
+                Ok(none) => result = Ok(none),
+                Err(e) => {
+                    if result.is_err() {
+                        result = Err(e);
+                    }
+                    break;
+                }
+            }
         }
     }
-    Err(last)
+    result
 }
 
 #[derive(Debug)]
@@ -107,6 +119,11 @@ impl Resolver for Fixed {
         }
         Ok(out)
     }
+}
+
+/// Looks the addresses up again next time, in case they changed.
+fn forget_addresses() {
+    *PUBLIC_IPS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Fetches the health check at `https://{host}:{port}` the way a phone would. Blocking; call off the UI thread.
@@ -149,14 +166,14 @@ pub fn check(host: &str, port: u16) -> Reach {
             if ok {
                 Reach::Ok
             } else {
+                forget_addresses();
                 Reach::Blocked {
                     detail: "the public address answered, but not with the spool".into(),
                 }
             }
         }
         Err(e) => {
-            // Forget the addresses, in case they changed.
-            *PUBLIC_IPS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            forget_addresses();
             Reach::Blocked {
                 detail: e.to_string(),
             }

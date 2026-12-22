@@ -271,6 +271,7 @@ async fn tailscale_publish(app: AppHandle) -> Res<String> {
     settings.public_target = Some(local_port);
     let address = settings.public_address().unwrap_or_default();
     save_settings(settings).await?;
+    app.state::<watch::Watch>().just_published();
     Ok(address)
 }
 
@@ -298,7 +299,9 @@ async fn verify_public() -> Res<bool> {
         .map_err(|e| e.to_string())?;
     match r {
         reach::Reach::Ok => Ok(true),
-        reach::Reach::Blocked { detail } | reach::Reach::Unknown { detail } => {
+        reach::Reach::Blocked { detail }
+        | reach::Reach::Starting { detail }
+        | reach::Reach::Unknown { detail } => {
             Err(format!("Phones can't reach the spool yet: {detail}"))
         }
     }
@@ -476,9 +479,12 @@ fn describe(status: &Result<Status, String>, c: &watch::Connectivity) -> (&'stat
     if let Some(reach::Reach::Blocked { .. }) = &c.reach {
         let why = match &c.vpn {
             Some(v) => format!("phones are blocked ({v} is running)"),
-            None => "phones are blocked; something on this PC is in the way".into(),
+            None => "phones can't reach it; open the app for details".into(),
         };
         return ("error", format!("Knit Spool: {why}"));
+    }
+    if let Some(reach::Reach::Starting { .. }) = &c.reach {
+        return warn("the public address is still starting up");
     }
     if let Some(Health::ExpiringSoon { days }) = &c.tailscale {
         return warn(&format!(

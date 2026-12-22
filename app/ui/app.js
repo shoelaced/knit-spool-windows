@@ -146,8 +146,11 @@ function problem(s) {
   if (conn?.reach?.state === "blocked") {
     const msg = conn.vpn
       ? `${conn.vpn} is running and is most likely blocking the connection. Allow Tailscale through it (split tunneling), or turn it off. (${conn.reach.detail})`
-      : `Something on this PC, such as a VPN or firewall, is blocking the connection. (${conn.reach.detail})`;
-    return { kind: "bad", title: "Phones are blocked", msg, fix: "Phones can't get through to your spool right now.", recheck: true };
+      : `The public address isn't answering. The app keeps checking and clears this once it works. If it lasts, check the internet connection, or whether a firewall on this PC blocks Tailscale. (${conn.reach.detail})`;
+    return { kind: "bad", title: conn.vpn ? "Phones are blocked" : cant, msg, fix: "Phones can't get through to your spool right now.", recheck: true };
+  }
+  if (conn?.reach?.state === "starting") {
+    return { kind: "warn", title: "Your public address is starting up", msg: `A new address can take up to 10 minutes to work. The app checks every 30 seconds. (${conn.reach.detail})`, fix: "Phones can't reach your spool until its new address works.", recheck: true };
   }
   if (ts?.state === "expiring_soon") {
     return { kind: "warn", title: `Tailscale sign-in expires in ${plural(ts.days, "day")}`, msg: "Sign in again now so phones can keep reaching your spool.", fix: `Tailscale sign-in expires in ${plural(ts.days, "day")}. Sign in again now so phones can keep reaching your spool.`, signin: true };
@@ -242,7 +245,7 @@ $("btn-ts-funnel").addEventListener("click", (e) =>
 $("btn-ts-recheck").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     await refresh(true);
-    toast(problem(status)?.kind === "bad" ? "Still blocked" : "Phones can get through again");
+    toast({ ok: "Phones can get through", starting: "Not ready yet", blocked: "Still not reachable" }[conn?.reach?.state] || "Couldn't check just now");
   })
 );
 $("btn-ts-signin").addEventListener("click", (e) =>

@@ -17,6 +17,15 @@ use crate::tailscale::{self, Health};
 /// How often the tray checks. One `tailscale status` call plus one small HTTPS request: a
 /// fraction of a second and a few MB of memory while they run.
 pub const EVERY: Duration = Duration::from_secs(5 * 60);
+/// Sooner while phones can't get through, so that it clears soon after it works again.
+const RETRY_AFTER: Duration = Duration::from_secs(30);
+/// Back to `EVERY` after this many failures in a row: about 15 minutes of retries.
+const RETRIES: u32 = 30;
+/// A new public address can take up to 10 minutes to appear in public DNS, and needs its first
+/// certificate. Until this long after publishing, a failure only means it isn't ready yet.
+const STARTING_UP: Duration = Duration::from_secs(15 * 60);
+/// A check someone is waiting for tries once more after this before it reports a failure.
+const SECOND_TRY: Duration = Duration::from_secs(3);
 
 /// What the Overview and the tray show.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -34,6 +43,28 @@ pub struct Watch {
     last_run: Mutex<Option<Instant>>,
     /// Consecutive failed checks from outside; red only from the second, to ride out blips.
     fails: Mutex<u32>,
+    /// When this app last published the spool.
+    published: Mutex<Option<Instant>>,
+}
+
+fn wait_after(fails: u32) -> Duration {
+    if (1..=RETRIES).contains(&fails) {
+        RETRY_AFTER
+    } else {
+        EVERY
+    }
+}
+
+/// What to show after a failed check from outside, or None to keep what was shown before.
+fn failed(detail: &str, fails: u32, since_published: Option<Duration>) -> Option<Reach> {
+    let detail = detail.to_string();
+    if since_published.is_some_and(|t| t < STARTING_UP) {
+        Some(Reach::Starting { detail })
+    } else if fails >= 2 {
+        Some(Reach::Blocked { detail })
+    } else {
+        None
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -42,7 +73,15 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Watch {
     pub fn due(&self) -> bool {
-        lock(&self.last_run).is_none_or(|t| t.elapsed() >= EVERY)
+        let wait = wait_after(*lock(&self.fails));
+        lock(&self.last_run).is_none_or(|t| t.elapsed() >= wait)
+    }
+
+    /// The spool was just published, maybe at a new address. What was known before is out of date.
+    pub fn just_published(&self) {
+        self.clear();
+        *lock(&self.published) = Some(Instant::now());
+        *lock(&self.last_run) = None;
     }
 
     pub fn clear(&self) {
@@ -63,8 +102,8 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
 
-/// Runs every check now. `manual` (the Overview's button) shows a failure from outside at once
-/// instead of waiting for a second one.
+/// Runs every check now. `manual` (someone is looking at the Overview) makes sure of a failure from
+/// outside straight away instead of at the next check.
 pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity {
     let watch = app.state::<Watch>();
     *lock(&watch.last_run) = Some(Instant::now());
@@ -97,21 +136,23 @@ pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity
         && matches!(health, Health::Ok | Health::ExpiringSoon { .. });
     let (reach, vpn) = if can_test {
         let (h, port) = (host.clone(), status.public_port);
-        let r = tauri::async_runtime::spawn_blocking(move || reach::check(&h, port))
-            .await
-            .unwrap_or(Reach::Unknown {
-                detail: "the check didn't finish".into(),
-            });
+        let r = check_outside(&h, port).await;
+        let r = if manual && matches!(r, Reach::Blocked { .. }) && *lock(&watch.fails) == 0 {
+            *lock(&watch.fails) = 1;
+            tokio::time::sleep(SECOND_TRY).await;
+            check_outside(&h, port).await
+        } else {
+            r
+        };
         let shown = match &r {
-            Reach::Blocked { .. } => {
-                let mut fails = lock(&watch.fails);
-                *fails += 1;
-                if *fails >= 2 || manual {
-                    Some(r.clone())
-                } else {
-                    // First failure: keep what was shown until the next check confirms it.
-                    before.reach.clone()
-                }
+            Reach::Blocked { detail } | Reach::Starting { detail } => {
+                let fails = {
+                    let mut fails = lock(&watch.fails);
+                    *fails = fails.saturating_add(1);
+                    *fails
+                };
+                let since = lock(&watch.published).map(|t| t.elapsed());
+                failed(detail, fails, since).or(before.reach.clone())
             }
             Reach::Ok => {
                 *lock(&watch.fails) = 0;
@@ -135,10 +176,7 @@ pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity
                 Some(v) => {
                     format!("{v} is running and may be blocking them. Open Knit Spool for details.")
                 }
-                None => {
-                    "Something on this PC is blocking the connection. Open Knit Spool for details."
-                        .to_string()
-                }
+                None => "Its public address isn't answering. Open Knit Spool for details.".into(),
             };
             notify(app, "Phones can't reach your spool", &body);
         } else if blocked_before && matches!(shown, Some(Reach::Ok)) {
@@ -157,6 +195,15 @@ pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity
     };
     *lock(&watch.now) = c.clone();
     c
+}
+
+async fn check_outside(host: &str, port: u16) -> Reach {
+    let host = host.to_string();
+    tauri::async_runtime::spawn_blocking(move || reach::check(&host, port))
+        .await
+        .unwrap_or(Reach::Unknown {
+            detail: "the check didn't finish".into(),
+        })
 }
 
 /// One Windows notification per sign-in when it is about to expire, and one once it has, across
@@ -294,4 +341,30 @@ fn boot_time() -> std::time::SystemTime {
     std::time::SystemTime::now()
         .checked_sub(up)
         .unwrap_or(std::time::UNIX_EPOCH)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_address_is_starting_up_not_blocked() {
+        let detail = || "no answer".to_string();
+        let blocked = Some(Reach::Blocked { detail: detail() });
+        let starting = Some(Reach::Starting { detail: detail() });
+        let minutes = |m: u64| Some(Duration::from_secs(m * 60));
+        assert_eq!(failed("no answer", 1, minutes(1)), starting);
+        assert_eq!(failed("no answer", 9, minutes(14)), starting);
+        assert_eq!(failed("no answer", 9, minutes(15)), blocked);
+        assert_eq!(failed("no answer", 1, None), None);
+        assert_eq!(failed("no answer", 2, None), blocked);
+    }
+
+    #[test]
+    fn checks_again_soon_after_a_failure() {
+        assert_eq!(wait_after(0), EVERY);
+        assert_eq!(wait_after(1), RETRY_AFTER);
+        assert_eq!(wait_after(RETRIES), RETRY_AFTER);
+        assert_eq!(wait_after(RETRIES + 1), EVERY);
+    }
 }
