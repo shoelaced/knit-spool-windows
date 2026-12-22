@@ -1,16 +1,11 @@
 name: Release
 
-# Run by hand. Builds, tests and signs the installer for the version in Cargo.toml, then saves it as
-# a draft release. Nothing is public, and the version's tag doesn't exist, until someone publishes
-# the draft.
+# Run by hand. Builds, tests and signs the latest commit on main as the version in Cargo.toml, then
+# saves it as a draft release. Nothing is public, and the version's tag doesn't exist, until someone
+# publishes the draft.
 
 on:
   workflow_dispatch:
-    inputs:
-      commit:
-        description: Commit ID to release. Leave empty for the latest commit on main.
-        required: false
-        type: string
 
 permissions: {}
 
@@ -25,46 +20,34 @@ jobs:
       # Draft releases are hidden from read-only tokens.
       contents: write
     outputs:
-      sha: ${{ steps.pick.outputs.sha }}
-      version: ${{ steps.pick.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Pick the commit and version
-        id: pick
+      - name: Check that the version is new
+        id: version
         env:
-          COMMIT: ${{ inputs.commit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           stop() { echo "::error::$1"; exit 1; }
           [[ "$GITHUB_REF" == refs/heads/main ]] || stop "Run this from the main branch."
 
-          COMMIT="${COMMIT//[[:space:]]/}"
-          if [[ -z "$COMMIT" ]]; then
-            sha=$(git rev-parse HEAD)
-          else
-            [[ "$COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]] || stop "That isn't a commit ID. Copy one from the commits page."
-            sha=$(git rev-parse --verify --quiet "$COMMIT^{commit}") || stop "There's no commit $COMMIT in this repository."
-            git merge-base --is-ancestor "$sha" HEAD || stop "Commit $COMMIT isn't on main."
-          fi
-
-          version=$(git show "$sha:Cargo.toml" | python3 -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["workspace"]["package"]["version"])')
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "The version in Cargo.toml isn't in the form 1.2.3: $version"
 
-          # Kept apart from the test below, so a failed request stops the release.
+          # Kept apart from the tests below, so a failed request stops the release.
           tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | [.tag_name, .draft] | @tsv')
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
           if grep -qxF "v$version"$'\ttrue' <<<"$tags"; then
             stop "There's already a draft for $version. Publish it, or delete it and run this again."
           fi
-          if grep -qxF "v$version"$'\tfalse' <<<"$tags" || git show-ref --verify --quiet "refs/tags/v$version"; then
+          if grep -qxF "v$version"$'\tfalse' <<<"$tags" || [[ -n "$tag" ]]; then
             stop "Version $version already exists. Raise the version in Cargo.toml first."
           fi
 
-          echo "Releasing $version from $sha"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version from $GITHUB_SHA"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -72,8 +55,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/build.yml
-    with:
-      ref: ${{ needs.check.outputs.sha }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -85,7 +66,6 @@ jobs:
       contents: write
     env:
       TAG: v${{ needs.check.outputs.version }}
-      SHA: ${{ needs.check.outputs.sha }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -126,6 +106,6 @@ jobs:
 
           The other files are for checking your download and for the app's own updates."
           gh release create "$TAG" "dist/$exe" "dist/$exe.sig" dist/latest.json dist/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --target "$SHA" --draft \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "Knit Spool for Windows $TAG" --notes "$notes" --generate-notes
           echo "The draft is ready to check and publish: https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"
