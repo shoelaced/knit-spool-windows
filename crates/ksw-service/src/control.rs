@@ -2,9 +2,10 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ksw_common::config::{self, ConfigFile};
-use ksw_common::ipc::{Request, Response, SettingsView};
+use ksw_common::ipc::{Request, Response, SettingsView, SpoolState};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
 use crate::app::{lock, App, Cmd};
@@ -87,7 +88,19 @@ async fn handle(app: &Arc<App>, req: Request) -> Response {
             apply_config(app, next, true).await
         }
         Request::Restart => {
-            let _ = app.cmd.send(Cmd::Restart).await;
+            // A stopped spool only has to start.
+            if app.wanted.send_replace(true) {
+                let _ = app.cmd.send(Cmd::Restart).await;
+            }
+            ok(())
+        }
+        Request::Stop => {
+            app.wanted.send_replace(false);
+            wait_until_stopped(app).await;
+            ok(())
+        }
+        Request::Start => {
+            app.wanted.send_replace(true);
             ok(())
         }
         Request::CheckForUpdates => {
@@ -115,6 +128,20 @@ async fn handle(app: &Arc<App>, req: Request) -> Response {
     }
 }
 
+/// Answers once the spool has stopped, usually at once. An update that is being installed finishes
+/// first, which can take minutes, so that isn't waited for: the spool stops right after it.
+async fn wait_until_stopped(app: &App) {
+    for _ in 0..100 {
+        if matches!(
+            lock(&app.live).spool_state,
+            SpoolState::Stopped | SpoolState::Updating
+        ) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 /// Settings the spool reads at startup need a restart; the host name and the update policy don't.
 fn restart_needed(old: &ConfigFile, new: &config::Settings) -> bool {
     let o = &old.settings;
@@ -139,9 +166,11 @@ async fn apply_config(app: &Arc<App>, next: ConfigFile, restart: bool) -> Respon
         return err(format!("Couldn't save settings: {e}"));
     }
     *lock(&app.config) = next;
+    // A stopped spool stays stopped, and reads the new settings when it starts.
+    let restart = restart && *app.wanted.borrow();
     if restart {
         // Already now, so nothing takes the old process for one running with the new settings.
-        app.set_live(ksw_common::ipc::SpoolState::Restarting, None);
+        app.set_live(SpoolState::Restarting, None);
         let _ = app.cmd.send(Cmd::Restart).await;
     }
     logs::info(if restart {

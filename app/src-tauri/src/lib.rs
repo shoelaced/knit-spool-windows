@@ -30,6 +30,7 @@ use winservice::Down;
 
 const TRAY_RUNNING: &[u8] = include_bytes!("../icons/tray-running.png");
 const TRAY_ERROR: &[u8] = include_bytes!("../icons/tray-error.png");
+const TRAY_STOPPED: &[u8] = include_bytes!("../icons/tray-stopped.png");
 const TRAY_WARNING: &[u8] = include_bytes!("../icons/tray-warning.png");
 
 #[derive(Default)]
@@ -114,6 +115,17 @@ async fn restart_spool() -> Res<()> {
     call::<serde_json::Value>(Request::Restart)
         .await
         .map(|_| ())
+}
+
+/// Stops the spool and leaves the service running, so Windows doesn't ask for permission.
+#[tauri::command]
+async fn stop_spool() -> Res<()> {
+    call::<serde_json::Value>(Request::Stop).await.map(|_| ())
+}
+
+#[tauri::command]
+async fn start_spool() -> Res<()> {
+    call::<serde_json::Value>(Request::Start).await.map(|_| ())
 }
 
 #[tauri::command]
@@ -255,7 +267,13 @@ async fn wait_for_spool() -> Res<u16> {
         let s = call::<Status>(Request::Status).await?;
         match s.spool_state {
             SpoolState::Running if s.listening_port == Some(s.port) => return Ok(s.port),
-            SpoolState::Failed | SpoolState::Stopped => {
+            SpoolState::Stopped => {
+                return Err(
+                    "The spool is stopped, so it wasn't published. Start it on the Overview first."
+                        .into(),
+                )
+            }
+            SpoolState::Failed => {
                 return Err(format!(
                     "The spool isn't running, so it wasn't published. {}",
                     s.message.unwrap_or_default()
@@ -482,13 +500,14 @@ fn tray_image(kind: &str) -> Option<Image<'static>> {
     let bytes = match kind {
         "running" => TRAY_RUNNING,
         "error" => TRAY_ERROR,
+        "stopped" => TRAY_STOPPED,
         _ => TRAY_WARNING,
     };
     Image::from_bytes(bytes).ok().map(|i| i.to_owned())
 }
 
-/// The tray's colour and tooltip: "running" (no dot), "warning" (amber) or "error" (red, phones
-/// are blocked). The Overview's own wording lives in app.js and follows the same order.
+/// The tray's colour and tooltip: "running" (no dot), "stopped" (grey, on purpose), "warning"
+/// (amber) or "error" (red, phones are blocked). The Overview's own wording lives in app.js and follows the same order.
 fn describe(status: &Result<Status, Down>, c: &watch::Connectivity) -> (&'static str, String) {
     use tailscale::Health;
     let warn = |t: &str| ("warning", format!("Knit Spool: {t}"));
@@ -502,7 +521,7 @@ fn describe(status: &Result<Status, Down>, c: &watch::Connectivity) -> (&'static
         SpoolState::Starting => return warn("starting…"),
         SpoolState::Restarting => return warn("restarting…"),
         SpoolState::Updating => return warn("installing an update…"),
-        SpoolState::Stopped => return warn("the spool is stopped"),
+        SpoolState::Stopped => return ("stopped", "Knit Spool: stopped".into()),
         SpoolState::Failed => return warn("the spool isn't running; open the app for details"),
     }
     match s.network {
@@ -593,7 +612,9 @@ async fn tray_loop(app: AppHandle) {
         service_notice(&app, &status);
         let w = app.state::<watch::Watch>();
         match &status {
-            Ok(s) if s.public_host.is_some() => {
+            // Checked as soon as it runs.
+            Ok(s) if s.spool_state == SpoolState::Starting => {}
+            Ok(s) if s.public_host.is_some() && s.spool_state != SpoolState::Stopped => {
                 if w.due() {
                     watch::run(&app, s, false).await;
                 }
@@ -622,18 +643,48 @@ async fn tray_loop(app: AppHandle) {
     }
 }
 
+/// Exists from "Exit" until the app is opened again.
+fn exit_marker(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|d| d.join("exited"))
+}
+
+/// "Exit" in the tray menu: stops the spool, then closes the app.
+async fn stop_and_exit(app: AppHandle) {
+    if let Some(m) = exit_marker(&app) {
+        let _ = std::fs::write(m, b"");
+    }
+    // An error means the service isn't answering, and the person still wants the app closed.
+    let _ = stop_spool().await;
+    app.exit(0);
+}
+
+/// Opening the app after "Exit" starts the spool again. One stopped with the Overview's button
+/// stays stopped.
+async fn start_after_exit(app: &AppHandle) {
+    let Some(m) = exit_marker(app).filter(|m| m.exists()) else {
+        return;
+    };
+    let _ = std::fs::remove_file(m);
+    // If the service isn't up yet, it starts the spool itself.
+    let _ = start_spool().await;
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let open = MenuItemBuilder::with_id("open", "Open Knit Spool").build(app)?;
     let share = MenuItemBuilder::with_id("share", "Connect a phone…").build(app)?;
     let restart = MenuItemBuilder::with_id("restart", "Restart spool").build(app)?;
     let quit =
         MenuItemBuilder::with_id("quit", "Hide tray icon (the spool keeps running)").build(app)?;
+    let exit = MenuItemBuilder::with_id("exit", "Exit (stops the spool)").build(app)?;
     let menu = MenuBuilder::new(app)
         .items(&[&open, &share])
         .separator()
         .items(&[&restart])
         .separator()
-        .items(&[&quit])
+        .items(&[&quit, &exit])
         .build()?;
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("Knit Spool")
@@ -655,6 +706,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 });
             }
             "quit" => app.exit(0),
+            "exit" => {
+                tauri::async_runtime::spawn(stop_and_exit(app.clone()));
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -695,7 +749,11 @@ pub fn run() {
             restore_autostart(&handle);
             let tray = build_tray(&handle)?;
             *app.state::<TrayState>().icon.lock().unwrap() = Some(tray);
-            tauri::async_runtime::spawn(tray_loop(handle.clone()));
+            let reopened = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                start_after_exit(&reopened).await;
+                tray_loop(reopened).await;
+            });
             tauri::async_runtime::spawn(appupdate::watch(handle.clone()));
             // Clicking any of the app's notifications opens the Overview, which has the details.
             let clicked = handle.clone();
@@ -729,6 +787,8 @@ pub fn run() {
             get_settings,
             save_settings,
             restart_spool,
+            stop_spool,
+            start_spool,
             check_updates,
             install_update_now,
             rotate_token,

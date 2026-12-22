@@ -87,6 +87,15 @@ doesn't, delete the file.
 
 </details>
 
+### Stopping the spool
+
+Use **Stop spool** on the Overview page, or right-click the tray icon and choose **Exit** to stop the
+spool and close the app. It starts again when you select **Start spool**, open the app after using
+**Exit**, or restart your PC.
+
+Your Tailscale tunnel stays open while the spool is stopped. If you don't want that, switch Tailscale
+off in the Tailscale app.
+
 ### Uninstalling
 
 Use **Settings → Apps → Installed apps** in Windows. This also turns off the spool's public address.
