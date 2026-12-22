@@ -38,9 +38,28 @@
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-  ; "Delete the application data" in the uninstaller also removes stored messages and settings.
+  ; "Delete the application data" also removes the service's settings, access key and stored
+  ; messages, so a new install starts from the beginning. The uninstaller itself has just removed
+  ; the app's own folders and its start-at-sign-in entry; this finishes what it leaves behind.
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
-    RMDir /r "$COMMONAPPDATA\KnitSpool"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+    ; Files can stay in use for a moment after the spool and the window close, so try for a while.
+    StrCpy $0 0
+    ${Do}
+      RMDir /r "$COMMONPROGRAMDATA\KnitSpool"
+      RMDir /r "$APPDATA\${BUNDLEID}"
+      RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+      ${IfNot} ${FileExists} "$COMMONPROGRAMDATA\KnitSpool\*.*"
+      ${AndIfNot} ${FileExists} "$APPDATA\${BUNDLEID}\*.*"
+      ${AndIfNot} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\*.*"
+        ${Break}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      Sleep 500
+    ${LoopUntil} $0 >= 20
+    ${If} ${FileExists} "$COMMONPROGRAMDATA\KnitSpool\*.*"
+      MessageBox MB_ICONEXCLAMATION|MB_OK "Some of Knit Spool's data couldn't be deleted. Restart the PC, then delete this folder:$\n$\n$COMMONPROGRAMDATA\KnitSpool" /SD IDOK
+    ${EndIf}
   ${EndIf}
 !macroend

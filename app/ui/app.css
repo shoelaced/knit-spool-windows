@@ -195,6 +195,7 @@ details[open] summary h2::after { content: " ▾"; }
 .wizard-steps li { padding: 4px 10px; border-radius: 999px; font-size: 12px; color: var(--faint); border: 1px solid var(--line); }
 .wizard-steps li.active { color: white; background: var(--violet); border-color: var(--violet); }
 .wizard-steps li.done { color: var(--green); border-color: rgba(52, 211, 153, 0.4); }
+#w-close { margin-left: auto; white-space: nowrap; }
 .step h1 { margin-bottom: 10px; }
 .lead { font-size: 15px; color: #d6d1ea; max-width: 62ch; }
 .checks { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 10px; }

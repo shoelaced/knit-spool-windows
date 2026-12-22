@@ -119,7 +119,8 @@ async function publish() {
 }
 
 // The problem to show, in the same order as the tray icon: kind "warn" (amber) or "bad" (red).
-// fix: the banner's line; actions: which banner buttons apply.
+// fix: the banner's line; signin, funnel, recheck: which banner buttons apply; setup: the label of
+// the button that opens setup at the public address.
 function problem(s) {
   if (!s) return { kind: "warn", title: "The background service isn't running", msg: "Reinstall Knit Spool, or start the \"Knit Spool\" service in Windows Services." };
   switch (s.spool_state) {
@@ -132,11 +133,11 @@ function problem(s) {
   }
   if (s.network === "firewall_off") return { kind: "warn", title: "Windows Firewall is off", msg: "Your spool still asks for its access key, but turn Windows Firewall back on to keep other devices on your network away from it. If another security app manages your firewall, check that it blocks incoming connections." };
   if (s.network === "rule_missing") return { kind: "warn", title: "A firewall rule is missing", msg: "One of Knit Spool's Windows Firewall rules was removed or changed. Run the Knit Spool installer again to put it back; your settings and messages are kept." };
-  if (!s.public_host) return { kind: "warn", title: "Running, not published yet", msg: "Set up the public address so phones can reach it." };
+  if (!s.public_host) return { kind: "warn", title: "Running, not published yet", msg: "Phones can't reach it until it has a public address.", fix: "Your spool has no public address yet. Setup takes you through it.", setup: "Finish setup" };
   const ts = conn?.tailscale;
   const cant = "Phones can't reach your spool";
   switch (ts?.state) {
-    case "not_installed": return { kind: "warn", title: cant, msg: "Tailscale isn't installed on this PC. Install it, then run setup again from Settings.", fix: "Tailscale isn't installed on this PC.", download: true };
+    case "not_installed": return { kind: "warn", title: cant, msg: "Tailscale isn't installed on this PC. Setup can install it and connect your spool again.", fix: "Tailscale isn't installed on this PC.", setup: "Set up Tailscale" };
     case "not_running": return { kind: "warn", title: cant, msg: "Tailscale isn't running or is switched off. Open Tailscale from the Start menu and connect.", fix: "Open Tailscale from the Start menu and make sure it's connected." };
     case "signed_out": return { kind: "warn", title: cant, msg: "Tailscale is signed out. Sign in again to bring your public address back.", fix: "Tailscale needs you to sign in again.", signin: true };
     case "expired": return { kind: "warn", title: cant, msg: "Your Tailscale sign-in has expired. Sign in again to bring your public address back.", fix: "Tailscale needs you to sign in again.", signin: true };
@@ -183,7 +184,8 @@ function renderStatus() {
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
   if (fixable) $("ts-text").textContent = d.fix;
   $("btn-ts-signin").hidden = !fixable?.signin;
-  $("btn-ts-download").hidden = !fixable?.download;
+  $("btn-ts-setup").hidden = !fixable?.setup;
+  $("btn-ts-setup").textContent = fixable?.setup || "";
   $("btn-ts-funnel").hidden = !fixable?.funnel;
   $("btn-ts-recheck").hidden = !fixable?.recheck;
 
@@ -224,6 +226,7 @@ async function refresh(checkTailscale = false) {
   renderStatus();
 }
 
+$("btn-ts-setup").addEventListener("click", () => openWizard("tailscale"));
 $("btn-ts-funnel").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
@@ -390,6 +393,7 @@ $("btn-save").addEventListener("click", (e) =>
   })
 );
 $("btn-rerun-ts").addEventListener("click", () => openWizard("tailscale"));
+$("btn-rerun-setup").addEventListener("click", () => openWizard("welcome"));
 $("btn-unpublish").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try { await invoke("tailscale_unpublish"); await loadSettings(); toast("Public address turned off"); } catch (err) { toast(errText(err), true); }
@@ -448,6 +452,10 @@ $("btn-app-update").addEventListener("click", (e) =>
 const STEPS = ["welcome", "service", "tailscale", "phone", "done"];
 
 function openWizard(step = "welcome") {
+  // Someone who has finished setup before can leave it at any step, and keeps their choices.
+  const again = !!status?.setup_complete;
+  $("w-close").hidden = !again;
+  if (again) invoke("autostart_enabled").then((on) => ($("w-autostart").checked = on)).catch(() => {});
   $("wizard").hidden = false;
   $("shell").hidden = true;
   goStep(step);
@@ -456,7 +464,9 @@ function closeWizard() {
   $("wizard").hidden = true;
   $("shell").hidden = false;
   show("overview");
+  refresh(true);
 }
+$("w-close").addEventListener("click", closeWizard);
 function goStep(step) {
   const idx = STEPS.indexOf(step);
   document.querySelectorAll(".step").forEach((s) => (s.hidden = s.dataset.step !== step));
@@ -506,12 +516,19 @@ async function checkTailscale() {
   $("w-ts-install").querySelector(".link").hidden = ts.installed;
   tsLine("w-ts-login", signedIn ? "ok" : "", ts.installed && !signedIn);
   const s = await invoke("get_settings").catch(() => null);
-  const published = !!(signedIn && s?.public_host);
+  let published = !!(signedIn && s?.public_host);
+  if (published) {
+    // The address may be from before Tailscale was reinstalled or Funnel was switched off.
+    const now = await invoke("connectivity", { refresh: true }).catch(() => null);
+    published = now?.tailscale?.state !== "funnel_off";
+  }
   tsLine("w-ts-publish", published ? "ok" : "", signedIn && !published);
   if (published) {
     $("w-ts-publish").children[1].textContent = `Published at ${publicAddress(s)}`;
     await verifyPublic();
   } else {
+    $("w-ts-publish").children[1].textContent = "Publish the spool with Funnel";
+    $("w-ts-verify").children[1].textContent = "Check it's reachable from the internet";
     tsLine("w-ts-verify", "", false);
   }
   return ts;

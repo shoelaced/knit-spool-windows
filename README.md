@@ -92,6 +92,9 @@ doesn't, delete the file.
 Use **Settings → Apps → Installed apps** in Windows. This also turns off the spool's public address.
 Tailscale stays installed.
 
+Your settings, invite and stored messages are kept in case you install the app again. To remove them
+too, tick **Delete the application data** in the uninstaller.
+
 ## 🛠️ For developers
 
 See [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.

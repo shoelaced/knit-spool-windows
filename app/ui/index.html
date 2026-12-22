@@ -45,7 +45,7 @@
         <div class="banner warn" id="ts-banner" hidden>
           <span id="ts-text"></span>
           <button class="btn small" id="btn-ts-signin" hidden>Sign in again</button>
-          <button class="btn small" id="btn-ts-download" data-page="tailscale_download" hidden>Get Tailscale</button>
+          <button class="btn small" id="btn-ts-setup" hidden></button>
           <button class="btn small" id="btn-ts-funnel" hidden>Turn Funnel back on</button>
           <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
         </div>
@@ -139,6 +139,10 @@
             <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
             <input type="checkbox" id="s-autostart">
           </label>
+          <div class="row">
+            <span><b>Setup</b><small>Go through every step again. Your invite, messages and settings are kept.</small></span>
+            <button class="btn ghost small" id="btn-rerun-setup">Run setup again</button>
+          </div>
         </div>
         <div class="card form">
           <h2>Updates</h2>
@@ -233,6 +237,7 @@
           <li data-step="phone">Phones</li>
           <li data-step="done">Done</li>
         </ol>
+        <button class="link" id="w-close" hidden>Close setup</button>
       </div>
 
       <div class="step" data-step="welcome">
