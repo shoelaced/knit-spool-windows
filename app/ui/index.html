@@ -270,6 +270,10 @@
             <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
           <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
         </div>
+        <div class="notice" id="w-ts-progress" hidden>
+          <div class="progress-head"><span id="w-ts-progress-text" role="status"></span><span id="w-ts-progress-percent"></span></div>
+          <progress id="w-ts-progress-bar" max="100" aria-labelledby="w-ts-progress-text"></progress>
+        </div>
         <div class="notice" id="w-ts-note" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="service">Back</button>

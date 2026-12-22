@@ -205,6 +205,22 @@ details[open] summary h2::after { content: " ▾"; }
 .check-line:first-child { border-top: none; }
 .check-line .grow { flex: 1; }
 .ts-steps { margin-top: 16px; }
+.progress-head { display: flex; justify-content: space-between; gap: 16px; }
+#w-ts-progress-percent { font-variant-numeric: tabular-nums; }
+progress {
+  appearance: none; display: block; width: 100%; height: 6px; margin: 10px 0 4px; border: none; border-radius: 3px;
+  overflow: hidden; background: rgba(0, 188, 212, 0.18);
+}
+progress::-webkit-progress-bar { background: none; }
+progress::-webkit-progress-value { background: var(--cyan); border-radius: 3px; transition: width .8s linear; }
+progress:indeterminate {
+  background: linear-gradient(90deg, transparent, var(--cyan), transparent) no-repeat 0 0 / 40% 100%, rgba(0, 188, 212, 0.18);
+  animation: slide 1.4s ease-in-out infinite;
+}
+@keyframes slide { from { background-position: -70% 0, 0 0; } to { background-position: 170% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  progress:indeterminate { background: var(--cyan); animation: blink 2s ease-in-out infinite; }
+}
 .phone-step { display: grid; grid-template-columns: 272px 1fr; gap: 24px; align-items: center; }
 
 .toast {

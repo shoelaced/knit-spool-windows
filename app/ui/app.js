@@ -547,14 +547,39 @@ function note(text, warn = false) {
   n.hidden = !text;
 }
 
+const INSTALL_STEPS = {
+  preparing: "Getting ready to download Tailscale…",
+  downloading: "Downloading Tailscale…",
+  downloaded: "Tailscale is downloaded. If Windows asks for permission, choose Yes.",
+  permission: "Windows is asking for permission. Choose Yes to install Tailscale. If you don't see the question, look for a flashing icon on the taskbar.",
+  installing: "Installing Tailscale…",
+};
+// `p` is { step, percent }, or null to hide it. Without a percentage the bar just keeps moving.
+function installProgress(p) {
+  $("w-ts-progress").hidden = !p;
+  if (!p) return;
+  const text = $("w-ts-progress-text");
+  if (text.textContent !== INSTALL_STEPS[p.step]) text.textContent = INSTALL_STEPS[p.step];
+  const known = typeof p.percent === "number";
+  $("w-ts-progress-percent").textContent = known ? `${p.percent}%` : "";
+  if (known) $("w-ts-progress-bar").value = p.percent;
+  else $("w-ts-progress-bar").removeAttribute("value");
+}
+let installing = false;
+tauri.event.listen("tailscale-install", (e) => installing && installProgress(e.payload));
+
 $("w-ts-install-btn").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    note("Installing Tailscale. Windows will ask for permission…");
+    note("");
+    installing = true;
+    installProgress({ step: "preparing" });
     try {
       await invoke("tailscale_install");
-      note("");
     } catch (err) {
-      note(`${errText(err)} Use the download page instead, then come back here.`, true);
+      note(errText(err), true);
+    } finally {
+      installing = false;
+      installProgress(null);
     }
     await checkTailscale();
   })

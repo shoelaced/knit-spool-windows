@@ -7,6 +7,7 @@
 mod client;
 mod reach;
 mod tailscale;
+mod tsinstall;
 mod watch;
 
 use std::sync::Mutex;
@@ -159,36 +160,17 @@ async fn tailscale_status() -> tailscale::TsStatus {
     tailscale::status().await
 }
 
-/// Installs Tailscale with winget (Windows asks for permission). The page falls back to the
-/// download page if this fails.
+/// Installs Tailscale with winget (Windows asks for permission), and tells the page how far along
+/// it is. An error says what to do next.
 #[tauri::command]
-async fn tailscale_install() -> Res<()> {
-    #[cfg(windows)]
-    {
-        let mut cmd = tokio::process::Command::new("winget.exe");
-        cmd.args([
-            "install",
-            "--id",
-            "Tailscale.Tailscale",
-            "--exact",
-            "--source",
-            "winget",
-            "--silent",
-            "--accept-source-agreements",
-            "--accept-package-agreements",
-        ]);
-        cmd.creation_flags(0x0800_0000);
-        let out = tokio::time::timeout(Duration::from_secs(900), cmd.output())
-            .await
-            .map_err(|_| "The Tailscale install took too long.".to_string())?
-            .map_err(|_| "winget isn't available on this PC.".to_string())?;
-        if out.status.success() || ksw_common::tailscale::cli_path().is_some() {
-            return Ok(());
-        }
-        Err("The Tailscale install didn't finish.".into())
-    }
-    #[cfg(not(windows))]
-    Err("Install Tailscale from tailscale.com.".into())
+async fn tailscale_install(app: AppHandle) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        tsinstall::install(|step| {
+            let _ = app.emit("tailscale-install", step);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
