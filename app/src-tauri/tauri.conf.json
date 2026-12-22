@@ -46,7 +46,8 @@
     ],
     "resources": {
       "../../build/runtime/": "runtime/",
-      "../../build/spool/": "spool/"
+      "../../build/spool/": "spool/",
+      "../../build/licenses/": "licenses/"
     },
     "createUpdaterArtifacts": true,
     "windows": {

@@ -104,7 +104,7 @@ jobs:
           readme="https://github.com/$GITHUB_REPOSITORY#readme"
           notes="Download **$exe** below and open it. The [README]($readme) explains what you need and what to do when Windows warns you about it. If the app is already installed, it can update itself.
 
-          The other files are for checking your download and for the app's own updates."
+          The other files are for checking your download and for the app's own updates. The [license section]($readme) of the README links to the source code of everything the installer includes."
           gh release create "$TAG" "dist/$exe" "dist/$exe.sig" dist/latest.json dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "Knit Spool for Windows $TAG" --notes "$notes" --generate-notes

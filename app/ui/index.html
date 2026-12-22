@@ -207,16 +207,37 @@
         <header class="view-head"><h1>About</h1></header>
         <div class="card">
           <h2>Knit Spool for Windows</h2>
-          <p class="muted">An unofficial installer and tray app that runs the reference <button class="link" data-page="spool">Knit Spool</button> relay for <button class="link" data-page="knit">Knit</button> on this PC.</p>
+          <p class="muted">An unofficial app that installs and runs a spool for <button class="link" data-page="knit">Knit</button> on this PC. It isn't made by or affiliated with Knit.</p>
+          <div class="notice"><b>The spool is the official one, unmodified.</b> This app runs <button class="link" data-page="spool">Knit Spool</button> exactly as the Knit project releases it, and checks every copy against the project's published checksum before installing it.</div>
           <dl class="kv">
             <dt>App version</dt><dd id="about-app">—</dd>
             <dt>Service version</dt><dd id="about-service">—</dd>
             <dt>Spool version</dt><dd id="about-spool">—</dd>
           </dl>
-          <p class="muted">What the spool can see: which encrypted conversations are active, message sizes and timing, and the IP addresses of connecting phones. It never sees message contents, names or contacts.</p>
-          <p class="muted">Licensed AGPL-3.0-or-later. The spool runs unmodified upstream releases. <button class="link" data-page="project">Source code</button></p>
+          <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" data-page="license">License</button> · <button class="link" data-page="project">Source code</button> · <button class="link" data-page="notices">Third-party notices</button></p>
           <div class="btn-row"><button class="btn ghost small" id="btn-check-app">Check for app updates</button></div>
         </div>
+        <details class="card prose">
+          <summary><h2>Privacy</h2></summary>
+          <p>This app has no ads or tracking, and it sends nothing to the people who make it.</p>
+          <h3>What stays on this PC</h3>
+          <p>Your settings, access key, logs, and the encrypted messages waiting for a phone. The spool normally deletes a message within 7 days. When the spool is updated, the app also keeps one backup of those encrypted messages until the next update.</p>
+          <h3>What your spool can see</h3>
+          <p>Which encrypted conversations are active, message sizes and timing, and the IP addresses of connecting phones. It never sees message contents, names or contacts. If you share your spool, this is also what you could see about the people who use it.</p>
+          <h3>What other services can see</h3>
+          <ul>
+            <li><b>Tailscale</b> carries the connection between phones and your spool. It can see that they connect, but not what they send.</li>
+            <li><b>Public certificate records</b> list your spool's web address, which includes this PC's name in Tailscale. Every secure website is listed the same way.</li>
+            <li><b>GitHub</b> sees this PC's IP address when the app checks for updates.</li>
+            <li><b>Cloudflare</b>, or Google if Cloudflare can't be reached, is asked for your spool's public address when the app checks that phones can connect.</li>
+          </ul>
+        </details>
+        <details class="card prose">
+          <summary><h2>No warranty</h2></summary>
+          <p>We work to keep this app secure and reliable, but no software is perfect. Like most free, open-source software, it's provided as is, with no warranty, and you use it at your own risk.</p>
+          <p>As far as the law allows, the people who make this app and Knit Spool aren't liable for anything that results from using them, such as lost messages, downtime or a security problem. You're responsible for how you use your spool and who you share it with.</p>
+          <p>This is a summary. The full terms are in sections 15 to 17 of the <button class="link" data-page="license">license</button>.</p>
+        </details>
       </section>
     </main>
   </div>

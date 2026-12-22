@@ -98,4 +98,7 @@ See [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
 
 ## 📄 License
 
-AGPL-3.0-or-later, like Knit Spool itself.
+AGPL-3.0-or-later, like Knit Spool itself. The installer includes an unmodified copy of
+[Knit Spool](https://github.com/getknit/knit-spool), a Java runtime
+([Eclipse Temurin](https://github.com/adoptium/temurin21-binaries/releases)) and other open-source
+software. Their source code is at those links, and the app's About page has the full notices.

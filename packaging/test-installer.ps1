@@ -7,7 +7,7 @@ Write-Host "installer: $($setup.Name) ($([math]::Round($setup.Length / 1MB, 1)) 
 $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
 $dir = Join-Path $env:ProgramFiles 'Knit Spool'
-foreach ($f in 'knit-spool-tray.exe', 'knit-spool-service.exe', 'runtime/bin/java.exe') {
+foreach ($f in 'knit-spool-tray.exe', 'knit-spool-service.exe', 'runtime/bin/java.exe', 'runtime/legal/java.base/LICENSE', 'licenses/LICENSE.txt', 'licenses/THIRD-PARTY-NOTICES.txt') {
   if (-not (Test-Path (Join-Path $dir $f))) { throw "missing after install: $f" }
 }
 $svc = Get-Service KnitSpool

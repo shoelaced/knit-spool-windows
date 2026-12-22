@@ -166,6 +166,12 @@ details summary { list-style: none; cursor: pointer; }
 details summary::-webkit-details-marker { display: none; }
 details summary h2::after { content: " ▸"; color: var(--faint); }
 details[open] summary h2::after { content: " ▾"; }
+.prose p, .prose ul { color: var(--muted); max-width: 75ch; }
+.prose h3 { margin-top: 16px; }
+.prose ul { margin: 8px 0; padding-left: 20px; }
+.prose li { margin: 6px 0; }
+.prose li b { color: var(--text); }
+summary:focus-visible { outline: 2px solid var(--violet-soft); outline-offset: 4px; border-radius: 6px; }
 
 /* logs */
 .logs {

@@ -334,9 +334,29 @@ fn restore_autostart(app: &AppHandle) {
     }
 }
 
-/// Opens one of a fixed set of pages in the default browser; the page can't name arbitrary URLs.
+/// Opens one of the license texts the installer puts beside the app.
+fn open_license(app: &AppHandle, name: &str) -> Res<()> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let file = exe.with_file_name("licenses").join(name);
+    if !file.is_file() {
+        return Err(format!(
+            "{name} is missing. Reinstall the app to get it back."
+        ));
+    }
+    app.opener()
+        .open_path(file.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Opens one of a fixed set of pages in the default browser, or a license text in the default text
+/// viewer; the page can't name arbitrary URLs or files.
 #[tauri::command]
 fn open_page(app: AppHandle, page: String, url: Option<String>) -> Res<()> {
+    match page.as_str() {
+        "license" => return open_license(&app, "LICENSE.txt"),
+        "notices" => return open_license(&app, "THIRD-PARTY-NOTICES.txt"),
+        _ => {}
+    }
     let target = match page.as_str() {
         "tailscale_download" => "https://tailscale.com/download/windows".to_string(),
         "tailscale_admin" => "https://login.tailscale.com/admin/machines".to_string(),
