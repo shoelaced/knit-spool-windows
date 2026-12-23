@@ -303,6 +303,19 @@ mod tests {
         assert_eq!(expected_hash(&sums, "knit-spool-0.8.zip"), None);
     }
 
+    #[test]
+    fn hashes_a_file() {
+        let p = std::env::temp_dir().join(format!("ksw-hash-{}", std::process::id()));
+        std::fs::write(&p, "abc").unwrap();
+        let got = sha256_file(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        // The example in the SHA-256 standard.
+        assert_eq!(
+            got,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
     fn api(tag: &str, url_owner: &str) -> ApiRelease {
         ApiRelease {
             tag_name: tag.into(),

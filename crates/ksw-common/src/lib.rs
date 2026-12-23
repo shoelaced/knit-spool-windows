@@ -27,6 +27,6 @@ pub const SPOOL_PATH: &str = "/spool/v1";
 pub fn random_token() -> String {
     use base64::Engine;
     let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).expect("the OS random source failed");
+    getrandom::fill(&mut bytes).expect("the OS random source failed");
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
