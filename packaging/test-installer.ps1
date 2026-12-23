@@ -100,6 +100,28 @@ Start-Process (Join-Path $dir 'knit-spool-tray.exe')
 $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { Start-Sleep -Seconds 1 }
 if (-not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { throw 'the app never opened its window' }
+# Nothing in the app may accept connections from the network. If something does, Windows asks the
+# person whether to allow it. This follows the app and its web view for a while.
+function Get-AppProcesses {
+  $all = Get-CimInstance Win32_Process
+  $found = @($all | Where-Object { $_.Name -eq 'knit-spool-tray.exe' })
+  for ($i = 0; $i -lt $found.Count; $i++) { $found += @($all | Where-Object { $_.ParentProcessId -eq $found[$i].ProcessId }) }
+  $found
+}
+$open = @{}
+$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $deadline) {
+  $procs = @{}; Get-AppProcesses | ForEach-Object { $procs[[int]$_.ProcessId] = $_ }
+  $ports = @(Get-NetTCPConnection -State Listen | ForEach-Object { [pscustomobject]@{ Kind = 'TCP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
+  $ports += @(Get-NetUDPEndpoint | ForEach-Object { [pscustomobject]@{ Kind = 'UDP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
+  foreach ($o in $ports) {
+    if ($procs.ContainsKey($o.Id) -and $o.Address -notin '127.0.0.1', '::1') { $open["$($o.Kind) $($o.Address):$($o.Port) $($procs[$o.Id].CommandLine)"] = 1 }
+  }
+  Start-Sleep -Milliseconds 500
+}
+Write-Host "app processes: $((Get-AppProcesses | ForEach-Object Name) -join ', ')"
+$open.Keys | ForEach-Object { Write-Host "open to the network: $_" }
+if ($open.Count) { throw 'the app accepts connections from the network' }
 New-Item -ItemType Directory -Force $userDirs[0] | Out-Null
 Set-Content (Join-Path $userDirs[0] 'start-at-login') ''
 foreach ($key in $runKey, $approvedKey) {
