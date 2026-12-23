@@ -49,7 +49,7 @@
       "../../build/spool/": "spool/",
       "../../build/licenses/": "licenses/"
     },
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "windows": {
       "nsis": {
         "installMode": "perMachine",

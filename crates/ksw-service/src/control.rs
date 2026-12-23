@@ -52,7 +52,7 @@ fn err(m: impl Into<String>) -> Response {
     Response::Error { message: m.into() }
 }
 
-async fn handle(app: &Arc<App>, req: Request) -> Response {
+pub(crate) async fn handle(app: &Arc<App>, req: Request) -> Response {
     match req {
         Request::Status => ok(app.status()),
         Request::GetSettings => {
@@ -67,12 +67,14 @@ async fn handle(app: &Arc<App>, req: Request) -> Response {
             if let Err(e) = config::validate(&settings) {
                 return err(e);
             }
+            let _one_at_a_time = app.config_change.lock().await;
             let mut next = lock(&app.config).clone();
             let needs_restart = restart_needed(&next, &settings);
             next.settings = settings;
             apply_config(app, next, needs_restart).await
         }
         Request::RotateToken => {
+            let _one_at_a_time = app.config_change.lock().await;
             let mut next = lock(&app.config).clone();
             if next.token_next.is_none() {
                 next.token_next = Some(ksw_common::random_token());
@@ -80,6 +82,7 @@ async fn handle(app: &Arc<App>, req: Request) -> Response {
             apply_config(app, next, true).await
         }
         Request::FinishTokenRotation => {
+            let _one_at_a_time = app.config_change.lock().await;
             let mut next = lock(&app.config).clone();
             let Some(new) = next.token_next.take() else {
                 return err("No token change is in progress.");
@@ -152,7 +155,8 @@ fn restart_needed(old: &ConfigFile, new: &config::Settings) -> bool {
         || o.extra_env != new.extra_env
 }
 
-/// Validates with the running version's `check`, saves, and restarts the spool when needed.
+/// Validates with the running version's `check`, saves, and restarts the spool when needed. The
+/// caller holds `config_change`.
 async fn apply_config(app: &Arc<App>, next: ConfigFile, restart: bool) -> Response {
     if restart {
         let current = lock(&app.state).current.clone();
@@ -161,6 +165,11 @@ async fn apply_config(app: &Arc<App>, next: ConfigFile, restart: bool) -> Respon
                 return err(format!("The spool refused these settings: {e}"));
             }
         }
+    }
+    // The restart would have to wait for the update, and until then the old settings (or an access
+    // key that was just turned off) would still be in use.
+    if restart && matches!(lock(&app.live).spool_state, SpoolState::Updating) {
+        return err("A spool update is being installed. Try again in a few minutes.");
     }
     if let Err(e) = state::save_config(&app.paths, &next) {
         return err(format!("Couldn't save settings: {e}"));
