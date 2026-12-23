@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use crate::app::{lock, App, Cmd};
+use crate::app::{lock, App, Cmd, SwitchError};
 use crate::logs;
 use crate::releases;
 
@@ -181,14 +181,26 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
             Outcome::Installed
         }
         Ok(Err(e)) => {
-            let msg =
-                format!("Spool {version} didn't start, so the previous version was restored. {e}");
+            let msg = not_installed(&version, &e);
             set_problem(app, Some(msg.clone()));
             set(app, "error", Some(msg));
             Outcome::Failed
         }
         // Stopped while the update was downloading.
         Err(_) => postponed(app, &version),
+    }
+}
+
+/// What to tell the person. It only says the previous version is back when that was confirmed.
+fn not_installed(version: &str, e: &SwitchError) -> String {
+    match e {
+        SwitchError::NotTried(why) => format!("Spool {version} wasn't installed: {why}"),
+        SwitchError::RolledBack(why) => {
+            format!("Spool {version} didn't start, so the previous version was restored. {why}")
+        }
+        SwitchError::NotRecovered { reason, problem } => format!(
+            "Spool {version} didn't start, and the previous version couldn't be started right away, so the app kept trying: {problem} (Update: {reason})"
+        ),
     }
 }
 

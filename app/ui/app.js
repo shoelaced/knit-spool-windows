@@ -209,6 +209,7 @@ function renderStatus() {
   $("ts-banner").classList.toggle("warn", d.kind !== "off");
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
   if (fixable) $("ts-text").textContent = d.fix;
+  $("rotate-banner").hidden = !s?.rotating_token;
   $("btn-start-service").hidden = !fixable?.start;
   if (fixable?.start) $("btn-start-service").textContent = fixable.start;
   const stopped = s?.spool_state === "stopped";
@@ -262,6 +263,17 @@ async function refresh(checkTailscale = false) {
   renderStatus();
 }
 
+// Waits for a restart that was just asked for to finish, and returns the state it ended in.
+async function settled() {
+  for (let i = 0; i < 100; i++) {
+    await refresh();
+    if (status && !["starting", "restarting", "updating"].includes(status.spool_state)) return status.spool_state;
+    await pause(1000);
+  }
+  return null;
+}
+
+$("btn-rotate-open").addEventListener("click", () => show("share"));
 $("btn-start-service").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
@@ -333,11 +345,14 @@ $("btn-start-stop").addEventListener("click", (e) =>
     const start = status?.spool_state === "stopped";
     try {
       await invoke(start ? "start_spool" : "stop_spool");
-      toast(start ? "Starting the spool…" : "The spool is stopped");
+      await refresh();
+      if (start) toast("Starting the spool…");
+      else if (status?.spool_state === "stopped") toast("The spool is stopped");
+      else toast(status?.spool_state === "updating" ? "The spool will stop once the update is finished" : "Stopping the spool…");
     } catch (err) {
       toast(errText(err), true);
+      await refresh();
     }
-    await refresh();
   }).then(renderStatus)
 );
 $("btn-copy-host").addEventListener("click", () => status?.public_address && copy(status.public_address, "Address"));
@@ -372,7 +387,7 @@ async function loadConnection() {
     : "If a link reached someone it shouldn't have, change the key. The old key keeps working until you finish, so you can update your phones first.";
 }
 $("btn-copy-invite").addEventListener("click", () => connection && copy(connection.invite, "Invite link"));
-$("btn-copy-url").addEventListener("click", () => connection && copy(connection.url, "Spool address"));
+$("btn-copy-url").addEventListener("click", () => connection && copy(connection.url, "Address with access key"));
 $("btn-share-setup").addEventListener("click", () => openWizard("tailscale"));
 $("btn-rotate").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
@@ -381,7 +396,14 @@ $("btn-rotate").addEventListener("click", (e) =>
 );
 $("btn-finish-rotate").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    try { await invoke("finish_token_rotation"); await loadConnection(); toast("The old key no longer works"); } catch (err) { toast(errText(err), true); }
+    try {
+      await invoke("finish_token_rotation");
+      await loadConnection();
+      toast("Turning off the old key…");
+      const state = await settled();
+      if (state === "running" || state === "stopped") toast("The old key no longer works");
+      else toast("The old key was removed, but the spool hasn't started again yet. See the Overview.", true);
+    } catch (err) { toast(errText(err), true); }
   })
 );
 

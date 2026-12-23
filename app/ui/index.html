@@ -52,6 +52,11 @@
           <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
         </div>
 
+        <div class="banner warn" id="rotate-banner" hidden>
+          <span>Your old access key still works. Once every phone has the new one, turn the old key off.</span>
+          <button class="btn small" id="btn-rotate-open">Finish key change</button>
+        </div>
+
         <div class="hero card">
           <div class="hero-status">
             <span class="pulse" id="hero-dot"></span>
@@ -110,10 +115,10 @@
             </ol>
             <div class="btn-row">
               <button class="btn" id="btn-copy-invite">Copy invite link</button>
-              <button class="btn ghost" id="btn-copy-url">Copy spool address</button>
+              <button class="btn ghost" id="btn-copy-url">Copy address with key</button>
             </div>
             <div class="notice">
-              The link contains your spool's access key. Share it only with people you want to use this spool.
+              The code, the link and the address all contain your spool's access key. Share them only with people you want to use this spool.
               Your messages stay end-to-end encrypted either way: the spool can't read them.
             </div>
             <div class="rotation">

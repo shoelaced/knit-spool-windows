@@ -6,7 +6,7 @@ the service for real, checks it, then builds the NSIS installer and installs and
 Locally on Windows: JDK 21, Rust, Node.
 
 ```powershell
-./packaging/fetch-spool.ps1      # pinned in packaging/spool-version.txt, checksum-verified
+./packaging/fetch-spool.ps1      # pinned in packaging/spool-version.txt and spool-sha256.txt
 ./packaging/build-runtime.ps1    # jlink runtime from packaging/runtime-modules.txt
 node packaging/third-party-notices.js  # license texts, into build/licenses
 cargo build --release -p ksw-service
@@ -17,8 +17,15 @@ cd app; ..\packaging\tauri-cli\node_modules\.bin\tauri.ps1 build
 
 The service can also run in the foreground on Linux for development, with `knit-spool-service console`.
 
+To bundle a newer spool release, change `packaging/spool-version.txt` and `packaging/spool-sha256.txt`
+together. The checksum is in the `SHA256SUMS` of the upstream release.
+
+Builds aren't signed. Only the Release workflow signs an installer, after it has been built and
+tested.
+
 ## Build tools
 
 The workflow's actions are pinned to exact commits, and the Tauri CLI to an exact version with
-checksums in `packaging/tauri-cli/package-lock.json`. Dependabot opens a pull request when there are
-updates. Check that the build passes before you merge one.
+checksums in `packaging/tauri-cli/package-lock.json`. Rust libraries are pinned in `Cargo.lock`.
+Dependabot opens a pull request when there are updates. Check that the build passes before you merge
+one.

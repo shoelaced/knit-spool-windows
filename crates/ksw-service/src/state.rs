@@ -17,6 +17,9 @@ pub struct State {
     pub previous: Option<String>,
     /// Versions that failed to start here; never installed automatically again.
     pub bad_versions: Vec<String>,
+    /// The database backup (a folder in `backups`) to put back before the spool starts. Set while a
+    /// new version is on trial, so an update that is cut off is undone too.
+    pub restore_from: Option<String>,
     pub lifetime: Lifetime,
     pub last_update_check: Option<String>,
 }

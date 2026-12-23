@@ -24,6 +24,21 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(90);
 const METRICS_EVERY: Duration = Duration::from_secs(10);
 const PERSIST_EVERY: Duration = Duration::from_secs(300);
 const NETWORK_EVERY: Duration = Duration::from_secs(300);
+/// How long a new version has to stay up before it counts as working.
+const TRIAL: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
+const DB_FILES: [&str; 3] = ["spool.db", "spool.db-wal", "spool.db-shm"];
+
+/// Why a spool update wasn't kept, and what runs instead.
+#[derive(Debug)]
+pub enum SwitchError {
+    /// The new version was never started.
+    NotTried(String),
+    /// The new version failed. The database was put back and the previous version runs again.
+    RolledBack(String),
+    /// The new version failed, and `problem` kept the previous one from coming back. The
+    /// supervisor keeps trying.
+    NotRecovered { reason: String, problem: String },
+}
 
 pub struct Live {
     pub spool_state: SpoolState,
@@ -42,7 +57,7 @@ pub enum Cmd {
     Switch {
         version: String,
         /// Dropped without an answer when the spool is stopped, so nothing was installed.
-        reply: oneshot::Sender<Result<(), String>>,
+        reply: oneshot::Sender<Result<(), SwitchError>>,
     },
     Shutdown,
 }
@@ -51,6 +66,9 @@ pub struct App {
     pub paths: Paths,
     pub live: Mutex<Live>,
     pub config: Mutex<ConfigFile>,
+    /// Held from reading the settings until the changed ones are saved, so that two changes at once
+    /// can't undo each other. (Checking them takes seconds.)
+    pub config_change: tokio::sync::Mutex<()>,
     pub state: Mutex<State>,
     pub cmd: mpsc::Sender<Cmd>,
     /// Whether the spool should run. False only after someone stopped it, and never saved.
@@ -81,6 +99,7 @@ impl App {
                 network: NetworkGuard::Unknown,
             }),
             config: Mutex::new(config),
+            config_change: tokio::sync::Mutex::new(()),
             state: Mutex::new(state),
             cmd: tx,
             wanted: watch::Sender::new(true),
@@ -133,10 +152,14 @@ impl App {
     }
 
     pub fn persist_state(&self) {
-        let st = lock(&self.state).clone();
-        if let Err(e) = state::save_state(&self.paths, &st) {
+        if let Err(e) = self.try_persist_state() {
             logs::info(format!("couldn't save state: {e}"));
         }
+    }
+
+    fn try_persist_state(&self) -> std::io::Result<()> {
+        let st = lock(&self.state).clone();
+        state::save_state(&self.paths, &st)
     }
 
     fn env_for(&self, cfg: &ConfigFile) -> BTreeMap<String, String> {
@@ -382,33 +405,85 @@ impl App {
         }
     }
 
+    /// Copies the database to `backups\<tag>`. None when there is no database yet.
     fn backup_db(&self, tag: &str) -> std::io::Result<Option<PathBuf>> {
         let data = self.paths.data();
         if !data.join("spool.db").exists() {
             return Ok(None);
         }
         let dir = self.paths.backups().join(tag);
-        let _ = std::fs::remove_dir_all(&dir);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
         std::fs::create_dir_all(&dir)?;
-        for f in ["spool.db", "spool.db-wal", "spool.db-shm"] {
+        for f in DB_FILES {
             let src = data.join(f);
             if src.exists() {
-                std::fs::copy(&src, dir.join(f))?;
+                copy_synced(&src, &dir.join(f))?;
             }
         }
         Ok(Some(dir))
     }
 
+    /// Puts the backup in `dir` back. Every file is copied beside the database first, so running out
+    /// of space changes nothing, and the backup itself always stays: after an error this can simply
+    /// be done again.
     fn restore_db(&self, dir: &Path) -> std::io::Result<()> {
         let data = self.paths.data();
-        for f in ["spool.db", "spool.db-wal", "spool.db-shm"] {
-            let _ = std::fs::remove_file(data.join(f));
-            let src = dir.join(f);
-            if src.exists() {
-                std::fs::copy(&src, data.join(f))?;
+        let copy_of = |f: &str| data.join(format!("{f}.restore"));
+        for f in DB_FILES {
+            if dir.join(f).exists() {
+                copy_synced(&dir.join(f), &copy_of(f))?;
+            }
+        }
+        // All of the old ones go before any copy takes its place, so that one database's log never
+        // sits beside another's data.
+        for f in DB_FILES {
+            match std::fs::remove_file(data.join(f)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        for f in DB_FILES {
+            if dir.join(f).exists() {
+                std::fs::rename(copy_of(f), data.join(f))?;
             }
         }
         Ok(())
+    }
+
+    /// Finishes undoing an update that failed or was cut off (by a shutdown, say): until the
+    /// database is back, no version may open it.
+    fn finish_rollback(&self) -> Result<(), String> {
+        let Some(tag) = lock(&self.state).restore_from.clone() else {
+            return Ok(());
+        };
+        let backup = self.paths.backups().join(&tag);
+        if !backup.join("spool.db").is_file() {
+            // Someone deleted it. Refusing to start for good wouldn't bring it back, so say it once
+            // and go on with what is there.
+            lock(&self.state).restore_from = None;
+            self.persist_state();
+            let msg = "the backup of the stored messages is missing, so they were left as the update left them";
+            self.incidents.note(msg);
+            return Err(msg.into());
+        }
+        self.restore_db(&backup)
+            .map_err(|e| format!("couldn't put the stored messages back after an update: {e}"))?;
+        lock(&self.state).restore_from = None;
+        // If this isn't saved, the same backup would be put back again later, over newer messages.
+        if let Err(e) = self.try_persist_state() {
+            lock(&self.state).restore_from = Some(tag);
+            return Err(format!("couldn't save that the update was undone: {e}"));
+        }
+        logs::info(format!("put back the database backup {tag}"));
+        Ok(())
+    }
+
+    /// Starts the installed version, after undoing an unfinished update.
+    async fn start_installed(self: &Arc<Self>, version: &str) -> Result<Running, String> {
+        self.finish_rollback()?;
+        self.start(version).await
     }
 
     /// Stops `old`, starts `version` over a backed-up database, and keeps it only if it comes up
@@ -417,7 +492,7 @@ impl App {
         self: &Arc<Self>,
         old: Option<Running>,
         version: &str,
-    ) -> (Option<Running>, Result<(), String>) {
+    ) -> (Option<Running>, Result<(), SwitchError>) {
         let old_version = old
             .as_ref()
             .map(|r| r.version.clone())
@@ -429,22 +504,19 @@ impl App {
         if let Some(mut r) = old {
             let _ = r.child.kill().await;
         }
-        let backup = match self.backup_db(&format!("before-{version}")) {
-            Ok(b) => b,
-            Err(e) => {
-                let msg =
-                    format!("couldn't back up the database, so the update was not installed: {e}");
-                let back = match &old_version {
-                    Some(v) => self.start(v).await.ok(),
-                    None => None,
-                };
-                return (back, Err(msg));
-            }
-        };
+        if let Err(e) = self.prepare_switch(version) {
+            let msg = format!("couldn't back up the database: {e}");
+            logs::info(format!("update to {version} not installed: {msg}"));
+            let back = match &old_version {
+                Some(v) => self.start_installed(v).await.ok(),
+                None => None,
+            };
+            return (back, Err(SwitchError::NotTried(msg)));
+        }
         let attempt = async {
             let mut run = self.start(version).await?;
             // Stay up for a while before it counts: a version that dies after a minute is a bad one.
-            tokio::time::sleep(Duration::from_secs(45)).await;
+            tokio::time::sleep(TRIAL).await;
             match run.child.try_wait() {
                 Ok(None) => {}
                 _ => {
@@ -454,8 +526,7 @@ impl App {
                     ))
                 }
             }
-            let port = lock(&self.config).settings.port;
-            if !crate::localhttp::healthy(port).await {
+            if !crate::localhttp::healthy(run.port).await {
                 let _ = run.child.kill().await;
                 return Err(format!(
                     "spool {version} stopped answering its health check"
@@ -463,7 +534,7 @@ impl App {
             }
             Ok(run)
         };
-        match attempt.await {
+        let reason = match attempt.await {
             Ok(run) => {
                 {
                     let mut st = lock(&self.state);
@@ -471,37 +542,61 @@ impl App {
                         st.previous = st.current.take();
                     }
                     st.current = Some(version.to_string());
+                    // Saved together with the version, so a crash leaves both or neither.
+                    st.restore_from = None;
                 }
                 self.persist_state();
                 self.prune_versions();
                 logs::info(format!("now running spool {version}"));
-                (Some(run), Ok(()))
+                return (Some(run), Ok(()));
             }
-            Err(e) => {
-                logs::info(format!("update to {version} failed, rolling back: {e}"));
-                self.incidents.note(&format!(
-                    "update to spool {version} failed and was rolled back: {e}"
-                ));
-                if let Some(dir) = &backup {
-                    if let Err(re) = self.restore_db(dir) {
-                        logs::info(format!("couldn't restore the database backup: {re}"));
-                    }
-                }
-                {
-                    let mut st = lock(&self.state);
-                    if !st.bad_versions.iter().any(|v| v == version) {
-                        st.bad_versions.push(version.to_string());
-                    }
-                }
-                self.persist_state();
-                let _ = std::fs::remove_dir_all(self.paths.version_dir(version));
-                let back = match &old_version {
-                    Some(v) => self.start(v).await.ok(),
-                    None => None,
-                };
-                (back, Err(e))
+            Err(e) => e,
+        };
+        logs::info(format!(
+            "update to {version} failed, rolling back: {reason}"
+        ));
+        {
+            let mut st = lock(&self.state);
+            if !st.bad_versions.iter().any(|v| v == version) {
+                st.bad_versions.push(version.to_string());
             }
         }
+        self.persist_state();
+        let _ = std::fs::remove_dir_all(self.paths.version_dir(version));
+        let back = match &old_version {
+            Some(v) => self.start_installed(v).await,
+            None => Err("no earlier version is installed".into()),
+        };
+        match back {
+            Ok(run) => {
+                self.incidents.note(&format!(
+                    "update to spool {version} failed and was rolled back: {reason}"
+                ));
+                (Some(run), Err(SwitchError::RolledBack(reason)))
+            }
+            Err(problem) => {
+                logs::info(format!("couldn't go back after the update: {problem}"));
+                self.incidents.note(&format!(
+                    "update to spool {version} failed, and going back failed too: {problem} (update: {reason})"
+                ));
+                (None, Err(SwitchError::NotRecovered { reason, problem }))
+            }
+        }
+    }
+
+    /// Backs up the database, and records on disk that it has to be put back unless the switch
+    /// succeeds. An unfinished rollback comes first: its backup is the good copy.
+    fn prepare_switch(&self, version: &str) -> Result<(), String> {
+        self.finish_rollback()?;
+        let tag = format!("before-{version}");
+        if self.backup_db(&tag).map_err(|e| e.to_string())?.is_some() {
+            lock(&self.state).restore_from = Some(tag);
+            if let Err(e) = self.try_persist_state() {
+                lock(&self.state).restore_from = None;
+                return Err(e.to_string());
+            }
+        }
+        Ok(())
     }
 
     /// Keeps the running version and the one before it; removes older ones and their backups.
@@ -528,6 +623,12 @@ impl App {
             }
         }
     }
+}
+
+/// Copies a file and waits until it is on the disk.
+fn copy_synced(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    std::fs::OpenOptions::new().write(true).open(to)?.sync_all()
 }
 
 /// True when nothing listens on the port. Something that answers for 10 seconds is another program.
@@ -597,7 +698,7 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
                     app.set_live(SpoolState::Starting, None);
                     // Starting can take a while. Dropping it when a stop is asked for kills the process.
                     let started = tokio::select! {
-                        r = app.start(&v) => r,
+                        r = app.start_installed(&v) => r,
                         _ = wanted.wait_for(|w| !w) => continue,
                     };
                     match started {
@@ -713,3 +814,7 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "switch_tests.rs"]
+mod switch_tests;
