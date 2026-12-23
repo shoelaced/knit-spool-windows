@@ -12,7 +12,7 @@ use ksw_common::ipc::{NetworkGuard, SpoolState, Status, UpdateStatus};
 use ksw_common::metrics::{self, Metrics};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 
 use crate::logs::{self, RotatingLog};
 use crate::paths::Paths;
@@ -41,6 +41,7 @@ pub enum Cmd {
     Restart,
     Switch {
         version: String,
+        /// Dropped without an answer when the spool is stopped, so nothing was installed.
         reply: oneshot::Sender<Result<(), String>>,
     },
     Shutdown,
@@ -52,6 +53,8 @@ pub struct App {
     pub config: Mutex<ConfigFile>,
     pub state: Mutex<State>,
     pub cmd: mpsc::Sender<Cmd>,
+    /// Whether the spool should run. False only after someone stopped it, and never saved.
+    pub wanted: watch::Sender<bool>,
     pub check_updates: Notify,
     pub force_update: std::sync::atomic::AtomicBool,
     pub spool_log: RotatingLog,
@@ -80,6 +83,7 @@ impl App {
             config: Mutex::new(config),
             state: Mutex::new(state),
             cmd: tx,
+            wanted: watch::Sender::new(true),
             check_updates: Notify::new(),
             force_update: std::sync::atomic::AtomicBool::new(false),
             spool_log,
@@ -335,6 +339,14 @@ impl App {
         self.check_network(run).await;
     }
 
+    fn now_stopped(&self) {
+        self.set_live(SpoolState::Stopped, None);
+        let mut l = lock(&self.live);
+        l.started = None;
+        l.memory = None;
+        l.metrics = None;
+    }
+
     async fn check_network(&self, run: &Running) {
         let (port, java) = (run.port, self.paths.java());
         let now = tokio::task::spawn_blocking(move || crate::netguard::check(port, &java))
@@ -548,6 +560,8 @@ fn last_error_line(log: &RotatingLog) -> String {
 enum Event {
     Exited(Option<std::process::ExitStatus>),
     Retry,
+    /// The spool should now run, or stop.
+    Wanted,
     Cmd(Option<Cmd>),
     Metrics,
     Persist,
@@ -561,8 +575,18 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
     let mut metrics_tick = tokio::time::interval(METRICS_EVERY);
     let mut persist_tick = tokio::time::interval(PERSIST_EVERY);
     let mut network_tick = tokio::time::interval(NETWORK_EVERY);
+    let mut wanted = app.wanted.subscribe();
     loop {
-        if running.is_none() {
+        let run_it = *wanted.borrow_and_update();
+        if !run_it {
+            if let Some(mut r) = running.take() {
+                let _ = r.child.kill().await;
+                app.persist_state();
+                logs::info("spool stopped by request");
+            }
+            app.now_stopped();
+            backoff = Duration::from_secs(2);
+        } else if running.is_none() {
             let current = lock(&app.state).current.clone();
             match current {
                 None => app.set_live(
@@ -571,7 +595,12 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
                 ),
                 Some(v) => {
                     app.set_live(SpoolState::Starting, None);
-                    match app.start(&v).await {
+                    // Starting can take a while. Dropping it when a stop is asked for kills the process.
+                    let started = tokio::select! {
+                        r = app.start(&v) => r,
+                        _ = wanted.wait_for(|w| !w) => continue,
+                    };
+                    match started {
                         Ok(r) => {
                             app.now_running(&r).await;
                             running = Some(r);
@@ -587,7 +616,7 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
         }
 
         let started_at = Instant::now();
-        let idle = running.is_none();
+        let idle = run_it && running.is_none();
         // Wait for something to happen: the spool exiting, a command, or a timer.
         let event = {
             let exited = async {
@@ -606,6 +635,7 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
             tokio::select! {
                 status = exited => Event::Exited(status),
                 _ = retry => Event::Retry,
+                _ = wanted.wait_for(|w| *w != run_it) => Event::Wanted,
                 cmd = rx.recv() => Event::Cmd(cmd),
                 _ = metrics_tick.tick() => Event::Metrics,
                 _ = persist_tick.tick() => Event::Persist,
@@ -628,7 +658,10 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
                 app.set_live(SpoolState::Restarting, Some(msg));
                 running = None;
                 lock(&app.live).started = None;
-                tokio::time::sleep(backoff).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(backoff) => {}
+                    _ = wanted.wait_for(|w| !w) => {}
+                }
                 if started_at.elapsed() < Duration::from_secs(600) {
                     backoff = (backoff * 2).min(Duration::from_secs(120));
                 } else {
@@ -638,6 +671,7 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
             Event::Retry => {
                 backoff = (backoff * 2).min(Duration::from_secs(120));
             }
+            Event::Wanted => {}
             Event::Cmd(Some(Cmd::Restart)) => {
                 app.set_live(SpoolState::Restarting, None);
                 if let Some(mut r) = running.take() {
@@ -645,6 +679,8 @@ pub async fn supervise(app: Arc<App>, mut rx: mpsc::Receiver<Cmd>) {
                 }
                 backoff = Duration::from_secs(2);
             }
+            // Installing an update runs the new version, so not while the spool is stopped.
+            Event::Cmd(Some(Cmd::Switch { .. })) if !run_it => {}
             Event::Cmd(Some(Cmd::Switch { version, reply })) => {
                 let (r, result) = app.switch(running.take(), &version).await;
                 match &r {

@@ -96,6 +96,48 @@ $bogus = Pipe-Call '{"cmd":"report_incident","incident":"anything i like"}'
 if ($bogus.result -ne 'error') { Fail 'a free-text incident was accepted' }
 Write-Host "incident log OK"
 
+# Keeping the PC awake: only once setup is finished and the switch is on, and only while the spool runs.
+function Wait-Awake([bool] $want) {
+  $deadline = (Get-Date).AddSeconds(40)
+  while ((Get-Date) -lt $deadline) {
+    if (((powercfg /requests) -join "`n").Contains('The Knit spool is running') -eq $want) { return }
+    Start-Sleep -Seconds 2
+  }
+  powercfg /requests | Write-Host
+  Fail "keeping the PC awake should be $want"
+}
+Wait-Awake $false
+Pipe-Call '{"cmd":"save_settings","settings":{"port":9470,"keep_awake":true,"setup_complete":true}}' | Out-Null
+Wait-Awake $true
+Pipe-Call '{"cmd":"stop"}' | Out-Null
+Wait-Awake $false
+Pipe-Call '{"cmd":"start"}' | Out-Null
+if (-not (Wait-Healthy 90)) { Fail 'spool not healthy after a start' }
+Wait-Awake $true
+Pipe-Call '{"cmd":"save_settings","settings":{"port":9470,"keep_awake":false,"setup_complete":true}}' | Out-Null
+Wait-Awake $false
+Write-Host "keeping the PC awake OK"
+
+# The app's Stop and Start: no crash is counted, it stays stopped even when settings are saved, and
+# restarting the service (as a PC restart does) brings it back.
+function Spool-Java { Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'KnitSpool' } }
+$before = (Pipe-Call '{"cmd":"status"}').data.stability
+$r = Pipe-Call '{"cmd":"stop"}'
+if ($r.result -ne 'ok') { Fail "stop refused: $($r | ConvertTo-Json)" }
+if (Spool-Java) { Fail 'the spool still runs after a stop' }
+$r = Pipe-Call '{"cmd":"save_settings","settings":{"port":9470,"heap_mb":160}}'
+if ($r.result -ne 'ok') { Fail "couldn't save settings while stopped: $($r | ConvertTo-Json)" }
+Start-Sleep -Seconds 15
+$st = (Pipe-Call '{"cmd":"status"}').data
+if ($st.spool_state -ne 'stopped' -or (Spool-Java)) { Fail "the spool didn't stay stopped: $($st.spool_state)" }
+if ($st.stability.spool_crashes_last_day -ne $before.spool_crashes_last_day -or $st.stability.last_incident -ne $before.last_incident) { Fail 'a stop was logged as an incident' }
+$r = Pipe-Call '{"cmd":"start"}'
+if ($r.result -ne 'ok' -or -not (Wait-Healthy 90)) { Fail 'spool not healthy after a start' }
+if ((Spool-Java).CommandLine -notmatch '-Xmx160m') { Fail 'the settings saved while stopped were not used' }
+Pipe-Call '{"cmd":"stop"}' | Out-Null
+if (Spool-Java) { Fail 'the spool still runs after a second stop' }
+Write-Host "stop and start OK"
+
 Restart-Service KnitSpool
 if (-not (Wait-Healthy 90)) { Fail 'spool not healthy after a service restart' }
 if (Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'KnitSpool' } | Measure-Object | Where-Object { $_.Count -ne 1 }) { Fail 'more than one spool process after restart' }

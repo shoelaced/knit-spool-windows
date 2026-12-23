@@ -55,6 +55,9 @@ pub struct Settings {
     pub public_target: Option<u16>,
     /// Further `SPOOL_*` variables for advanced use (commons rooms, limits). Never a managed one.
     pub extra_env: BTreeMap<String, String>,
+    /// Keep the PC from falling asleep by itself while the spool runs and the PC is plugged in.
+    /// Off in settings saved before this existed; [`ConfigFile::new`] turns it on.
+    pub keep_awake: bool,
     /// The first-run setup has been finished.
     pub setup_complete: bool,
 }
@@ -72,6 +75,7 @@ impl Default for Settings {
             public_port: 443,
             public_target: None,
             extra_env: BTreeMap::new(),
+            keep_awake: false,
             setup_complete: false,
         }
     }
@@ -109,7 +113,11 @@ impl ConfigFile {
     pub fn new() -> Self {
         Self {
             schema: 1,
-            settings: Settings::default(),
+            // Setup shows the switch before this has any effect.
+            settings: Settings {
+                keep_awake: true,
+                ..Default::default()
+            },
             token: crate::random_token(),
             token_next: None,
             metrics_token: crate::random_token(),
@@ -217,6 +225,13 @@ mod tests {
     #[test]
     fn defaults_validate() {
         assert!(validate(&Settings::default()).is_ok());
+    }
+
+    #[test]
+    fn staying_awake_is_on_for_new_installs_only() {
+        assert!(ConfigFile::new().settings.keep_awake);
+        let from_before: Settings = serde_json::from_str(r#"{"setup_complete":true}"#).unwrap();
+        assert!(!from_before.keep_awake);
     }
 
     #[test]

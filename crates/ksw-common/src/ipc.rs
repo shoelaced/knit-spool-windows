@@ -23,6 +23,10 @@ pub enum Request {
     /// Ends a rotation: only the new token is accepted from now on.
     FinishTokenRotation,
     Restart,
+    /// Stops the spool and keeps it stopped until `Start`, `Restart`, or the service itself starts
+    /// again (so a PC restart always brings it back).
+    Stop,
+    Start,
     CheckForUpdates,
     /// Installs the newest release now, skipping the waiting period.
     InstallUpdateNow,
@@ -113,6 +117,7 @@ pub enum SpoolState {
     Running,
     Restarting,
     Updating,
+    /// Stopped on purpose, not by a problem.
     Stopped,
     Failed,
 }

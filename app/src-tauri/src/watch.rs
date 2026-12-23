@@ -81,10 +81,11 @@ impl Watch {
     pub fn just_published(&self) {
         self.clear();
         *lock(&self.published) = Some(Instant::now());
-        *lock(&self.last_run) = None;
     }
 
+    /// Forgets the last results, so the next check runs as soon as there is something to check.
     pub fn clear(&self) {
+        *lock(&self.last_run) = None;
         *lock(&self.now) = Connectivity::default();
         *lock(&self.fails) = 0;
     }
@@ -106,11 +107,16 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) {
 /// outside straight away instead of at the next check.
 pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity {
     let watch = app.state::<Watch>();
-    *lock(&watch.last_run) = Some(Instant::now());
-    let Some(host) = status.public_host.clone() else {
+    // While the spool is stopped on purpose, what Tailscale does is no problem to report.
+    let host = status
+        .public_host
+        .clone()
+        .filter(|_| status.spool_state != SpoolState::Stopped);
+    let Some(host) = host else {
         watch.clear();
         return Connectivity::default();
     };
+    *lock(&watch.last_run) = Some(Instant::now());
     let before = watch.snapshot();
 
     let ts = tailscale::status().await;

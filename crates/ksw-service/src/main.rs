@@ -11,6 +11,7 @@
 //! - `console`: run the same host in the foreground, for development and tests.
 
 mod app;
+mod awake;
 mod control;
 mod incidents;
 mod localhttp;
@@ -68,12 +69,14 @@ pub async fn run_host(
     let supervisor = tokio::spawn(app::supervise(Arc::clone(&app), rx));
     let updater = tokio::spawn(updater::run(Arc::clone(&app)));
     let control = tokio::spawn(control::listen(Arc::clone(&app)));
+    let awake = tokio::spawn(awake::run(Arc::clone(&app)));
     on_running();
 
     stop.await;
     logs::info("stopping");
     let _ = app.cmd.send(app::Cmd::Shutdown).await;
     let _ = tokio::time::timeout(std::time::Duration::from_secs(10), supervisor).await;
+    awake.abort();
     updater.abort();
     control.abort();
     let _ = std::fs::remove_file(marker);
@@ -129,7 +132,7 @@ fn install() -> Result<(), String> {
         winsvc::register()?;
         winsec::secure_data_dir(&paths.root)
             .map_err(|e| format!("couldn't secure {}: {e}", paths.root.display()))?;
-        winsec::block_network(&paths.java())
+        winsec::block_network(&paths.java(), &paths.app())
             .map_err(|e| format!("couldn't add the firewall rules: {e}"))?;
     }
     paths.ensure_dirs().map_err(|e| e.to_string())?;

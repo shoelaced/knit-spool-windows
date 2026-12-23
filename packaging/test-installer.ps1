@@ -26,7 +26,7 @@ $java = Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object {
 Write-Host "spool memory (working set): $([math]::Round((Get-Process -Id $java.ProcessId).WorkingSet64 / 1MB, 1)) MB"
 
 # Installing again over the top (what happens with each new build) must replace the old files,
-# keep settings and messages, and leave one service and one firewall rule each way.
+# keep settings and messages, and leave one service and one of each firewall rule.
 function Wait-Healthy {
   $deadline = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $deadline) {
@@ -50,8 +50,10 @@ if ((Get-FileHash $config.FullName).Hash -ne $configHash) { throw 'reinstall cha
 $rules = @(Get-NetFirewallRule -DisplayName 'Knit Spool - block inbound connections to the spool' -ErrorAction SilentlyContinue)
 if ($rules.Count -ne 1) { throw "expected one firewall rule after reinstall, found $($rules.Count)" }
 if (@(Get-CimInstance Win32_Service -Filter "Name LIKE 'KnitSpool%'").Count -ne 1) { throw 'expected one service after reinstall' }
-if (@(Get-NetFirewallRule -DisplayName 'Knit Spool*').Count -ne 2) { throw 'expected one incoming and one outgoing firewall rule after reinstall' }
-Write-Host "reinstall over the top OK: old files gone, settings kept, one service, one firewall rule each way"
+if (@(Get-NetFirewallRule -DisplayName 'Knit Spool - *').Count -ne 3) { throw 'expected three firewall rules after reinstall: the spool both ways, and the app window' }
+$rule = Get-NetFirewallRule -DisplayName 'Knit Spool - block inbound connections to the app window'
+if ($rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Block' -or ($rule | Get-NetFirewallApplicationFilter).Program -ne (Join-Path $dir 'knit-spool-tray.exe')) { throw 'the app window is not covered by its firewall rule' }
+Write-Host "reinstall over the top OK: old files gone, settings kept, one service, one of each firewall rule"
 
 # Everything the app keeps: the service's data, the signed-in user's folders and sign-in entry.
 $data = Join-Path $env:ProgramData 'KnitSpool'
@@ -100,6 +102,33 @@ Start-Process (Join-Path $dir 'knit-spool-tray.exe')
 $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { Start-Sleep -Seconds 1 }
 if (-not (Test-Path (Join-Path $userDirs[1] 'EBWebView'))) { throw 'the app never opened its window' }
+# Nothing in the app may accept connections from the network. If something does, Windows asks the
+# person whether to allow it. This follows the app and its web view for a while.
+function Get-AppProcesses {
+  $all = Get-CimInstance Win32_Process
+  $found = @($all | Where-Object { $_.Name -eq 'knit-spool-tray.exe' })
+  for ($i = 0; $i -lt $found.Count; $i++) { $found += @($all | Where-Object { $_.ParentProcessId -eq $found[$i].ProcessId }) }
+  $found
+}
+$open = @{}; $outgoing = @{}
+$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $deadline) {
+  $procs = @{}; Get-AppProcesses | ForEach-Object { $procs[[int]$_.ProcessId] = $_ }
+  $ports = @(Get-NetTCPConnection -State Listen | ForEach-Object { [pscustomobject]@{ Kind = 'TCP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
+  $ports += @(Get-NetUDPEndpoint | ForEach-Object { [pscustomobject]@{ Kind = 'UDP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
+  foreach ($o in $ports) {
+    if (-not $procs.ContainsKey($o.Id) -or $o.Address -in '127.0.0.1', '::1') { continue }
+    $line = "$($o.Kind) $($o.Address):$($o.Port) $($procs[$o.Id].CommandLine)"
+    # The web view's own outgoing lookups also hold a UDP port for a moment, one that Windows picks
+    # from 49152 up. Windows lists it just like a listener, but nothing outside can know to use it.
+    if ($o.Kind -eq 'UDP' -and $o.Port -ge 49152 -and $procs[$o.Id].Name -eq 'msedgewebview2.exe') { $outgoing[$line] = 1 } else { $open[$line] = 1 }
+  }
+  Start-Sleep -Milliseconds 500
+}
+Write-Host "app processes: $((Get-AppProcesses | ForEach-Object Name) -join ', ')"
+$outgoing.Keys | ForEach-Object { Write-Host "temporary UDP port, not counted: $_" }
+$open.Keys | ForEach-Object { Write-Host "open to the network: $_" }
+if ($open.Count) { throw 'the app accepts connections from the network' }
 New-Item -ItemType Directory -Force $userDirs[0] | Out-Null
 Set-Content (Join-Path $userDirs[0] 'start-at-login') ''
 foreach ($key in $runKey, $approvedKey) {
@@ -119,3 +148,45 @@ Write-Host 'uninstall with data deleted OK: nothing left, and a new install star
 Uninstall-App '/S', '/DELETEAPPDATA'
 if (Test-Path $data) { throw 'data left after the last uninstall' }
 Write-Host "uninstalled cleanly"
+
+# Opening a newer installer by hand over an older release must update it with nothing to click, as
+# the in-app update does, and keep the settings, access key, messages and public address.
+$old = Join-Path ([IO.Path]::GetTempPath()) 'knit-spool-0.1.2-setup.exe'
+Invoke-WebRequest 'https://github.com/shoelaced/knit-spool-windows/releases/download/v0.1.2/Knit.Spool_0.1.2_x64-setup.exe' -OutFile $old -UseBasicParsing
+if ((Get-FileHash $old).Hash -ne '369c6911e46e69341c5abde0fae82f91fdb8785155bea842c662514f43cd50ab') { throw 'the downloaded 0.1.2 installer is not the published one' }
+$p = Start-Process $old -ArgumentList '/S' -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "installing 0.1.2 exited $($p.ExitCode)" }
+if (-not (Wait-Healthy)) { throw 'spool not healthy after installing 0.1.2' }
+Stop-Service KnitSpool
+$c = Get-Config
+$c.settings.setup_complete = $true
+$c.settings | Add-Member -Force public_host 'upgrade-test.example.ts.net'
+[IO.File]::WriteAllText((Join-Path $data 'config.json'), ($c | ConvertTo-Json -Depth 10))
+Start-Service KnitSpool
+if (-not (Wait-Healthy)) { throw 'spool 0.1.2 not healthy after finishing setup' }
+$before = Get-Config
+$messages = @(Get-ChildItem (Join-Path $data 'data') -File | ForEach-Object Name)
+# Someone who deleted the desktop shortcut shouldn't get it back.
+$shortcut = Join-Path $env:PUBLIC 'Desktop\Knit Spool.lnk'
+if (-not (Test-Path $shortcut)) { throw 'no desktop shortcut from 0.1.2' }
+Remove-Item $shortcut
+
+$p = Start-Process $setup.FullName -PassThru
+if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'updating 0.1.2 by hand waited for a click' }
+if ($p.ExitCode -ne 0) { throw "updating 0.1.2 by hand exited $($p.ExitCode)" }
+if (-not (Wait-Healthy)) { Get-Content "$data/logs/*.log" -Tail 60; throw 'spool not healthy after updating 0.1.2 by hand' }
+$version = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Knit Spool').DisplayVersion
+if ($version -eq '0.1.2' -or $setup.Name -notmatch "_$([regex]::Escape($version))_") { throw "still version $version after updating by hand" }
+$c = Get-Config
+if ($c.token -ne $before.token) { throw 'updating by hand changed the access key' }
+foreach ($s in $before.settings.PSObject.Properties) {
+  if (($c.settings.($s.Name) | ConvertTo-Json -Depth 10) -ne ($s.Value | ConvertTo-Json -Depth 10)) { throw "updating by hand changed the setting $($s.Name)" }
+}
+foreach ($f in $messages) { if (-not (Test-Path (Join-Path $data "data/$f"))) { throw "updating by hand removed $f" } }
+if (Test-Path $shortcut) { throw 'updating by hand brought back a deleted desktop shortcut' }
+if (@(Get-NetFirewallRule -DisplayName 'Knit Spool - *').Count -ne 3) { throw 'expected three firewall rules after updating by hand' }
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $deadline -and -not (Get-Process knit-spool-tray -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 1 }
+if (-not (Get-Process knit-spool-tray -ErrorAction SilentlyContinue)) { throw 'the app did not open after updating by hand' }
+Write-Host "updating 0.1.2 to $version by hand OK: nothing to click, everything kept, app opened"
+Uninstall-App '/S', '/DELETEAPPDATA'

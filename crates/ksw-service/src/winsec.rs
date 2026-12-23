@@ -208,6 +208,9 @@ pub fn harden_service(name: &str) -> std::io::Result<()> {
 }
 
 pub const FIREWALL_RULE_IN: &str = "Knit Spool - block inbound connections to the spool";
+/// Windows asks the person about a program that accepts connections, unless a rule already covers it.
+/// The app's window never needs any, so this answers for them.
+const FIREWALL_RULE_APP: &str = "Knit Spool - block inbound connections to the app window";
 pub const FIREWALL_RULE_OUT: &str = "Knit Spool - block outgoing connections from the spool";
 
 fn netsh(args: &[&std::ffi::OsStr]) -> std::io::Result<std::process::Output> {
@@ -225,15 +228,16 @@ fn netsh(args: &[&std::ffi::OsStr]) -> std::io::Result<std::process::Output> {
 /// existed listen on every interface. Windows Firewall doesn't filter loopback, so Tailscale
 /// Funnel still reaches the spool on 127.0.0.1, while nothing on the network can. The spool only ever answers
 /// connections, so blocking the ones it would start costs nothing and contains it.
-pub fn block_network(java: &Path) -> std::io::Result<()> {
+pub fn block_network(java: &Path, app: &Path) -> std::io::Result<()> {
     remove_firewall_rules();
     add_block_rule(FIREWALL_RULE_IN, "dir=in", java)?;
+    add_block_rule(FIREWALL_RULE_APP, "dir=in", app)?;
     add_block_rule(FIREWALL_RULE_OUT, "dir=out", java)
 }
 
-fn add_block_rule(name: &str, direction: &str, java: &Path) -> std::io::Result<()> {
+fn add_block_rule(name: &str, direction: &str, program: &Path) -> std::io::Result<()> {
     let name = format!("name={name}");
-    let program = format!("program={}", java.display());
+    let program = format!("program={}", program.display());
     let out = netsh(&[
         "advfirewall".as_ref(),
         "firewall".as_ref(),
@@ -256,7 +260,7 @@ fn add_block_rule(name: &str, direction: &str, java: &Path) -> std::io::Result<(
 }
 
 pub fn remove_firewall_rules() {
-    for rule in [FIREWALL_RULE_IN, FIREWALL_RULE_OUT] {
+    for rule in [FIREWALL_RULE_IN, FIREWALL_RULE_APP, FIREWALL_RULE_OUT] {
         let name = format!("name={rule}");
         let _ = netsh(&[
             "advfirewall".as_ref(),

@@ -48,7 +48,8 @@ flowchart LR
 
 **You'll need:**
 
-- A Windows 11 PC that stays on. Phones can't reach the spool while it's off or asleep.
+- A Windows 11 PC that stays on. Phones can't reach the spool while it's off or asleep. The app can
+  keep the PC from falling asleep by itself while it's plugged in.
 - A **free [Tailscale](https://tailscale.com) account**. Setup installs Tailscale and helps you sign in.
 - The Knit app on your phone.
 
@@ -87,13 +88,23 @@ doesn't, delete the file.
 
 </details>
 
+### Stopping the spool
+
+Use **Stop spool** on the Overview page, or right-click the tray icon and choose **Exit** to stop the
+spool and close the app. It starts again when you select **Start spool**, open the app after using
+**Exit**, or restart your PC.
+
+Your Tailscale tunnel stays open while the spool is stopped. If you don't want that, switch Tailscale
+off in the Tailscale app.
+
 ### Uninstalling
 
 Use **Settings → Apps → Installed apps** in Windows. This also turns off the spool's public address.
 Tailscale stays installed.
 
-Your settings, invite and stored messages are kept in case you install the app again. To remove them
-too, tick **Delete the application data** in the uninstaller.
+Your settings, access key and stored messages are kept in case you install the app again. To remove
+them too, tick **Delete all data and the access key** in the uninstaller. If you install the app again
+after that, you'll need to scan a new QR code on each phone.
 
 ## 🛠️ For developers
 

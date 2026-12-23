@@ -114,6 +114,10 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
         return Outcome::Waiting;
     }
 
+    if !*app.wanted.borrow() {
+        return postponed(app, &version);
+    }
+
     set(
         app,
         "downloading",
@@ -183,6 +187,19 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
             set(app, "error", Some(msg));
             Outcome::Failed
         }
-        Err(_) => Outcome::Failed,
+        // Stopped while the update was downloading.
+        Err(_) => postponed(app, &version),
     }
+}
+
+/// Installing an update starts the spool, so a stopped one is left alone.
+fn postponed(app: &App, version: &str) -> Outcome {
+    set(
+        app,
+        "waiting",
+        Some(format!(
+            "Spool {version} is available and can be installed once the spool is started again."
+        )),
+    );
+    Outcome::Waiting
 }

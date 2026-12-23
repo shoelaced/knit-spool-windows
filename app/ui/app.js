@@ -119,7 +119,8 @@ async function publish() {
   return { address, changed: !!before && before !== address };
 }
 
-// The problem to show, in the same order as the tray icon: kind "warn" (amber) or "bad" (red).
+// The problem to show, in the same order as the tray icon: kind "warn" (amber), "bad" (red) or "off"
+// (grey: the spool was stopped on purpose).
 // fix: the banner's line; signin, funnel, recheck: which banner buttons apply; start, setup: the
 // labels of the buttons that start the service and that open setup at the public address.
 function problem(s) {
@@ -129,7 +130,12 @@ function problem(s) {
     case "starting": return { kind: "warn", title: "Starting…", msg: s.message || "" };
     case "restarting": return { kind: "warn", title: "Restarting…", msg: s.message || "" };
     case "updating": return { kind: "warn", title: "Installing an update…", msg: s.message || "" };
-    case "stopped": return { kind: "warn", title: "The spool is stopped", msg: s.message || "Use Restart spool to start it again." };
+    case "stopped": return {
+      kind: "off",
+      title: "The spool is stopped",
+      msg: "Phones can't use it until you start it again. It also starts when you restart your PC.",
+      fix: s.public_host && "Your Tailscale tunnel is still open, but the spool isn't answering on it. If you don't want it open, switch Tailscale off in the Tailscale app. That also disconnects anything else you use Tailscale for.",
+    };
     default: return { kind: "warn", title: "The spool isn't running", msg: s.message || "See Logs for details." };
   }
   if (s.network === "firewall_off") return { kind: "warn", title: "Windows Firewall is off", msg: "Your spool still asks for its access key, but turn Windows Firewall back on to keep other devices on your network away from it. If another security app manages your firewall, check that it blocks incoming connections." };
@@ -200,11 +206,19 @@ function renderStatus() {
   // The banner carries the buttons that fix a problem; the status card explains it.
   const fixable = d.fix ? d : null;
   $("ts-banner").hidden = !fixable;
+  $("ts-banner").classList.toggle("warn", d.kind !== "off");
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
   if (fixable) $("ts-text").textContent = d.fix;
   $("btn-start-service").hidden = !fixable?.start;
   if (fixable?.start) $("btn-start-service").textContent = fixable.start;
-  $("btn-restart").hidden = !s;
+  const stopped = s?.spool_state === "stopped";
+  $("btn-restart").hidden = !s || stopped;
+  const toggle = $("btn-start-stop");
+  toggle.hidden = !s;
+  toggle.textContent = stopped ? "Start spool" : "Stop spool";
+  toggle.classList.toggle("ghost", !stopped);
+  // An update always finishes first.
+  toggle.disabled = s?.spool_state === "updating" || toggle.classList.contains("busy");
   $("btn-ts-signin").hidden = !fixable?.signin;
   $("btn-ts-setup").hidden = !fixable?.setup;
   $("btn-ts-setup").textContent = fixable?.setup || "";
@@ -230,7 +244,7 @@ function renderStatus() {
   if (u?.last_checked) text += ` Last checked ${date(u.last_checked)}.`;
   $("update-text").textContent = text;
   const newer = u?.latest_version && s?.spool_version && u.latest_version !== s.spool_version;
-  $("btn-install-update").hidden = !(newer && (u.state === "waiting" || u.state === "error"));
+  $("btn-install-update").hidden = !(newer && !stopped && (u.state === "waiting" || u.state === "error"));
   if (newer) $("btn-install-update").textContent = `Install ${u.latest_version} now`;
 }
 
@@ -314,6 +328,18 @@ $("btn-restart").addEventListener("click", (e) =>
     try { await invoke("restart_spool"); toast("Restarting the spool…"); } catch (err) { toast(errText(err), true); }
   })
 );
+$("btn-start-stop").addEventListener("click", (e) =>
+  busy(e.currentTarget, async () => {
+    const start = status?.spool_state === "stopped";
+    try {
+      await invoke(start ? "start_spool" : "stop_spool");
+      toast(start ? "Starting the spool…" : "The spool is stopped");
+    } catch (err) {
+      toast(errText(err), true);
+    }
+    await refresh();
+  }).then(renderStatus)
+);
 $("btn-copy-host").addEventListener("click", () => status?.public_address && copy(status.public_address, "Address"));
 $("btn-check-updates").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
@@ -390,6 +416,7 @@ async function loadSettings() {
     $("settings-error").hidden = false;
     return;
   }
+  $("s-awake").checked = settings.keep_awake;
   $("s-auto").checked = settings.auto_update;
   selectValue($("s-soak"), settings.soak_days);
   selectValue($("s-storage"), settings.storage_mb);
@@ -408,6 +435,7 @@ $("btn-save").addEventListener("click", (e) =>
     try {
       const next = {
         ...settings,
+        keep_awake: $("s-awake").checked,
         auto_update: $("s-auto").checked,
         soak_days: Number($("s-soak").value),
         storage_mb: Number($("s-storage").value),
@@ -416,6 +444,10 @@ $("btn-save").addEventListener("click", (e) =>
         pow_bits: Number($("s-pow").value),
         extra_env: textToExtra($("s-extra").value),
       };
+      // A new port has to be published again, which needs a running spool.
+      if (next.port !== settings.port && next.public_host && status?.spool_state === "stopped") {
+        throw new Error("Start the spool on the Overview before you change its port.");
+      }
       await invoke("save_settings", { settings: next });
       await invoke("set_autostart", { enabled: $("s-autostart").checked });
       if (next.port !== settings.port && next.public_host) {
@@ -507,12 +539,15 @@ tauri.event.listen("app-update", (e) => showAppUpdate(e.payload));
 const STEPS = ["welcome", "service", "tailscale", "phone", "done"];
 
 function openWizard(step = "welcome") {
+  // Every step needs a running spool.
+  if (status?.spool_state === "stopped") invoke("start_spool").catch((e) => toast(errText(e), true));
   // Someone who has finished setup before can leave it at any step, and keeps their choices.
   const again = !!status?.setup_complete;
   $("w-close").hidden = !again;
   addressReady = false;
   movedOn = false;
   if (again) invoke("autostart_enabled").then((on) => ($("w-autostart").checked = on)).catch(() => {});
+  invoke("get_settings").then((s) => ($("w-awake").checked = s.keep_awake)).catch(() => {});
   $("wizard").hidden = false;
   $("shell").hidden = true;
   goStep(step);
@@ -816,7 +851,7 @@ $("w-finish").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
       const s = await invoke("get_settings");
-      await invoke("save_settings", { settings: { ...s, setup_complete: true } });
+      await invoke("save_settings", { settings: { ...s, keep_awake: $("w-awake").checked, setup_complete: true } });
       await invoke("set_autostart", { enabled: $("w-autostart").checked });
       closeWizard();
     } catch (err) {
