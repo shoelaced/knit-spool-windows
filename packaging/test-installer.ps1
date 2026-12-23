@@ -26,7 +26,7 @@ $java = Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object {
 Write-Host "spool memory (working set): $([math]::Round((Get-Process -Id $java.ProcessId).WorkingSet64 / 1MB, 1)) MB"
 
 # Installing again over the top (what happens with each new build) must replace the old files,
-# keep settings and messages, and leave one service and one firewall rule each way.
+# keep settings and messages, and leave one service and one of each firewall rule.
 function Wait-Healthy {
   $deadline = (Get-Date).AddSeconds(120)
   while ((Get-Date) -lt $deadline) {
@@ -50,8 +50,10 @@ if ((Get-FileHash $config.FullName).Hash -ne $configHash) { throw 'reinstall cha
 $rules = @(Get-NetFirewallRule -DisplayName 'Knit Spool - block inbound connections to the spool' -ErrorAction SilentlyContinue)
 if ($rules.Count -ne 1) { throw "expected one firewall rule after reinstall, found $($rules.Count)" }
 if (@(Get-CimInstance Win32_Service -Filter "Name LIKE 'KnitSpool%'").Count -ne 1) { throw 'expected one service after reinstall' }
-if (@(Get-NetFirewallRule -DisplayName 'Knit Spool*').Count -ne 2) { throw 'expected one incoming and one outgoing firewall rule after reinstall' }
-Write-Host "reinstall over the top OK: old files gone, settings kept, one service, one firewall rule each way"
+if (@(Get-NetFirewallRule -DisplayName 'Knit Spool - *').Count -ne 3) { throw 'expected three firewall rules after reinstall: the spool both ways, and the app window' }
+$rule = Get-NetFirewallRule -DisplayName 'Knit Spool - block inbound connections to the app window'
+if ($rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Block' -or ($rule | Get-NetFirewallApplicationFilter).Program -ne (Join-Path $dir 'knit-spool-tray.exe')) { throw 'the app window is not covered by its firewall rule' }
+Write-Host "reinstall over the top OK: old files gone, settings kept, one service, one of each firewall rule"
 
 # Everything the app keeps: the service's data, the signed-in user's folders and sign-in entry.
 $data = Join-Path $env:ProgramData 'KnitSpool'

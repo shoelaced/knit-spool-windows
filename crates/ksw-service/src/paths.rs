@@ -72,6 +72,12 @@ impl Paths {
         self.install_dir.join("runtime").join("bin").join(exe)
     }
 
+    /// The tray app, which the installer puts beside this executable.
+    #[cfg(windows)]
+    pub fn app(&self) -> PathBuf {
+        self.install_dir.join("knit-spool-tray.exe")
+    }
+
     /// The spool release the installer ships, `spool\knit-spool-<v>.zip`, with its expected
     /// SHA-256 in `spool\knit-spool-<v>.zip.sha256`.
     /// The newest spool release shipped with the installer (with its .sha256 beside it).

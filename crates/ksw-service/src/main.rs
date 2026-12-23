@@ -129,7 +129,7 @@ fn install() -> Result<(), String> {
         winsvc::register()?;
         winsec::secure_data_dir(&paths.root)
             .map_err(|e| format!("couldn't secure {}: {e}", paths.root.display()))?;
-        winsec::block_network(&paths.java())
+        winsec::block_network(&paths.java(), &paths.app())
             .map_err(|e| format!("couldn't add the firewall rules: {e}"))?;
     }
     paths.ensure_dirs().map_err(|e| e.to_string())?;
