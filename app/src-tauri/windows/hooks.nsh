@@ -1,6 +1,35 @@
 ; Installer hooks: the service is registered by knit-spool-service.exe itself, elevated, because
 ; the installer is per-machine. Upgrades stop it first so its files can be replaced.
 
+; Running a newer installer by hand over an older copy updates it straight away, the same way the
+; in-app update does. Tauri's own page for this recommends uninstalling first, which turns off the
+; public address and offers to delete the access key that phones connect with.
+; This runs once the window exists and before its first page, so never for a silent install.
+!define MUI_CUSTOMFUNCTION_GUIINIT UpdateOlderVersion
+Var UpdatingByHand
+
+; Tauri inserts this among the installer's pages, after everything the function needs is defined.
+!macro NSIS_HOOK_PREFINISHPAGE
+  Function UpdateOlderVersion
+    ; The in-app update asks for all this itself.
+    ${If} $PassiveMode = 1
+    ${OrIf} $UpdateMode = 1
+      Return
+    ${EndIf}
+    ReadRegStr $ExistingVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ${If} $ExistingVersion == ""
+      Return
+    ${EndIf}
+    nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion
+    Pop $VersionCompareResult
+    ${If} $VersionCompareResult = 1
+      StrCpy $PassiveMode 1
+      StrCpy $UpdateMode 1
+      StrCpy $UpdatingByHand 1
+    ${EndIf}
+  FunctionEnd
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; Installing over an existing copy: stop the service, then clear the bundled Java runtime and
   ; spool release so files from the previous build can't linger beside the new ones. Settings and
@@ -17,8 +46,14 @@
   nsExec::ExecToLog '"$INSTDIR\knit-spool-service.exe" install'
   Pop $0
   ${If} $0 != "0"
-  ${AndIf} $PassiveMode <> 1
-    MessageBox MB_ICONEXCLAMATION|MB_OK "The Knit Spool service could not be set up (code $0). Reinstall, or check C:\ProgramData\KnitSpool\logs."
+    ${If} $PassiveMode <> 1
+    ${OrIf} $UpdatingByHand = 1
+      MessageBox MB_ICONEXCLAMATION|MB_OK "The Knit Spool service could not be set up (code $0). Reinstall, or check C:\ProgramData\KnitSpool\logs."
+    ${EndIf}
+  ${EndIf}
+  ; There's no last page offering to open the app, so open it to show that the update is done.
+  ${If} $UpdatingByHand = 1
+    Call RunMainBinary
   ${EndIf}
 !macroend
 

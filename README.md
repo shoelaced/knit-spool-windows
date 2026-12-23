@@ -102,8 +102,9 @@ off in the Tailscale app.
 Use **Settings → Apps → Installed apps** in Windows. This also turns off the spool's public address.
 Tailscale stays installed.
 
-Your settings, invite and stored messages are kept in case you install the app again. To remove them
-too, tick **Delete the application data** in the uninstaller.
+Your settings, access key and stored messages are kept in case you install the app again. To remove
+them too, tick **Delete all data and the access key** in the uninstaller. If you install the app again
+after that, you'll need to scan a new QR code on each phone.
 
 ## 🛠️ For developers
 

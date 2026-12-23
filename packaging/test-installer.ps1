@@ -143,3 +143,45 @@ Write-Host 'uninstall with data deleted OK: nothing left, and a new install star
 Uninstall-App '/S', '/DELETEAPPDATA'
 if (Test-Path $data) { throw 'data left after the last uninstall' }
 Write-Host "uninstalled cleanly"
+
+# Opening a newer installer by hand over an older release must update it with nothing to click, as
+# the in-app update does, and keep the settings, access key, messages and public address.
+$old = Join-Path ([IO.Path]::GetTempPath()) 'knit-spool-0.1.2-setup.exe'
+Invoke-WebRequest 'https://github.com/shoelaced/knit-spool-windows/releases/download/v0.1.2/Knit.Spool_0.1.2_x64-setup.exe' -OutFile $old -UseBasicParsing
+if ((Get-FileHash $old).Hash -ne '369c6911e46e69341c5abde0fae82f91fdb8785155bea842c662514f43cd50ab') { throw 'the downloaded 0.1.2 installer is not the published one' }
+$p = Start-Process $old -ArgumentList '/S' -Wait -PassThru
+if ($p.ExitCode -ne 0) { throw "installing 0.1.2 exited $($p.ExitCode)" }
+if (-not (Wait-Healthy)) { throw 'spool not healthy after installing 0.1.2' }
+Stop-Service KnitSpool
+$c = Get-Config
+$c.settings.setup_complete = $true
+$c.settings | Add-Member -Force public_host 'upgrade-test.example.ts.net'
+[IO.File]::WriteAllText((Join-Path $data 'config.json'), ($c | ConvertTo-Json -Depth 10))
+Start-Service KnitSpool
+if (-not (Wait-Healthy)) { throw 'spool 0.1.2 not healthy after finishing setup' }
+$before = Get-Config
+$messages = @(Get-ChildItem (Join-Path $data 'data') -File | ForEach-Object Name)
+# Someone who deleted the desktop shortcut shouldn't get it back.
+$shortcut = Join-Path $env:PUBLIC 'Desktop\Knit Spool.lnk'
+if (-not (Test-Path $shortcut)) { throw 'no desktop shortcut from 0.1.2' }
+Remove-Item $shortcut
+
+$p = Start-Process $setup.FullName -PassThru
+if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'updating 0.1.2 by hand waited for a click' }
+if ($p.ExitCode -ne 0) { throw "updating 0.1.2 by hand exited $($p.ExitCode)" }
+if (-not (Wait-Healthy)) { Get-Content "$data/logs/*.log" -Tail 60; throw 'spool not healthy after updating 0.1.2 by hand' }
+$version = (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Knit Spool').DisplayVersion
+if ($version -eq '0.1.2' -or $setup.Name -notmatch "_$([regex]::Escape($version))_") { throw "still version $version after updating by hand" }
+$c = Get-Config
+if ($c.token -ne $before.token) { throw 'updating by hand changed the access key' }
+foreach ($s in $before.settings.PSObject.Properties) {
+  if (($c.settings.($s.Name) | ConvertTo-Json -Depth 10) -ne ($s.Value | ConvertTo-Json -Depth 10)) { throw "updating by hand changed the setting $($s.Name)" }
+}
+foreach ($f in $messages) { if (-not (Test-Path (Join-Path $data "data/$f"))) { throw "updating by hand removed $f" } }
+if (Test-Path $shortcut) { throw 'updating by hand brought back a deleted desktop shortcut' }
+if (@(Get-NetFirewallRule -DisplayName 'Knit Spool - *').Count -ne 3) { throw 'expected three firewall rules after updating by hand' }
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $deadline -and -not (Get-Process knit-spool-tray -ErrorAction SilentlyContinue)) { Start-Sleep -Seconds 1 }
+if (-not (Get-Process knit-spool-tray -ErrorAction SilentlyContinue)) { throw 'the app did not open after updating by hand' }
+Write-Host "updating 0.1.2 to $version by hand OK: nothing to click, everything kept, app opened"
+Uninstall-App '/S', '/DELETEAPPDATA'
