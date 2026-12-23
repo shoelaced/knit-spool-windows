@@ -96,6 +96,28 @@ $bogus = Pipe-Call '{"cmd":"report_incident","incident":"anything i like"}'
 if ($bogus.result -ne 'error') { Fail 'a free-text incident was accepted' }
 Write-Host "incident log OK"
 
+# Keeping the PC awake: only once setup is finished and the switch is on, and only while the spool runs.
+function Wait-Awake([bool] $want) {
+  $deadline = (Get-Date).AddSeconds(40)
+  while ((Get-Date) -lt $deadline) {
+    if (((powercfg /requests) -join "`n").Contains('The Knit spool is running') -eq $want) { return }
+    Start-Sleep -Seconds 2
+  }
+  powercfg /requests | Write-Host
+  Fail "keeping the PC awake should be $want"
+}
+Wait-Awake $false
+Pipe-Call '{"cmd":"save_settings","settings":{"port":9470,"keep_awake":true,"setup_complete":true}}' | Out-Null
+Wait-Awake $true
+Pipe-Call '{"cmd":"stop"}' | Out-Null
+Wait-Awake $false
+Pipe-Call '{"cmd":"start"}' | Out-Null
+if (-not (Wait-Healthy 90)) { Fail 'spool not healthy after a start' }
+Wait-Awake $true
+Pipe-Call '{"cmd":"save_settings","settings":{"port":9470,"keep_awake":false,"setup_complete":true}}' | Out-Null
+Wait-Awake $false
+Write-Host "keeping the PC awake OK"
+
 # The app's Stop and Start: no crash is counted, it stays stopped even when settings are saved, and
 # restarting the service (as a PC restart does) brings it back.
 function Spool-Java { Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Where-Object { $_.CommandLine -match 'KnitSpool' } }

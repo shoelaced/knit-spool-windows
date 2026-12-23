@@ -416,6 +416,7 @@ async function loadSettings() {
     $("settings-error").hidden = false;
     return;
   }
+  $("s-awake").checked = settings.keep_awake;
   $("s-auto").checked = settings.auto_update;
   selectValue($("s-soak"), settings.soak_days);
   selectValue($("s-storage"), settings.storage_mb);
@@ -434,6 +435,7 @@ $("btn-save").addEventListener("click", (e) =>
     try {
       const next = {
         ...settings,
+        keep_awake: $("s-awake").checked,
         auto_update: $("s-auto").checked,
         soak_days: Number($("s-soak").value),
         storage_mb: Number($("s-storage").value),
@@ -545,6 +547,7 @@ function openWizard(step = "welcome") {
   addressReady = false;
   movedOn = false;
   if (again) invoke("autostart_enabled").then((on) => ($("w-autostart").checked = on)).catch(() => {});
+  invoke("get_settings").then((s) => ($("w-awake").checked = s.keep_awake)).catch(() => {});
   $("wizard").hidden = false;
   $("shell").hidden = true;
   goStep(step);
@@ -848,7 +851,7 @@ $("w-finish").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
       const s = await invoke("get_settings");
-      await invoke("save_settings", { settings: { ...s, setup_complete: true } });
+      await invoke("save_settings", { settings: { ...s, keep_awake: $("w-awake").checked, setup_complete: true } });
       await invoke("set_autostart", { enabled: $("w-autostart").checked });
       closeWizard();
     } catch (err) {

@@ -48,7 +48,8 @@ flowchart LR
 
 **You'll need:**
 
-- A Windows 11 PC that stays on. Phones can't reach the spool while it's off or asleep.
+- A Windows 11 PC that stays on. Phones can't reach the spool while it's off or asleep. The app can
+  keep the PC from falling asleep by itself while it's plugged in.
 - A **free [Tailscale](https://tailscale.com) account**. Setup installs Tailscale and helps you sign in.
 - The Knit app on your phone.
 

@@ -141,6 +141,10 @@
             <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
             <input type="checkbox" id="s-autostart">
           </label>
+          <label class="row toggle">
+            <span><b>Keep this PC awake while the spool is running</b><small>Phones can't reach the spool while the PC sleeps. This only works while it's plugged in, so it won't drain a laptop's battery. The screen can still turn off, and you can still close the lid or choose Sleep.</small></span>
+            <input type="checkbox" id="s-awake">
+          </label>
           <div class="row">
             <span><b>Setup</b><small>Go through every step again. Your invite, messages and settings are kept.</small></span>
             <button class="btn ghost small" id="btn-rerun-setup">Run setup again</button>
@@ -345,6 +349,10 @@
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>
           <input type="checkbox" id="w-autostart" checked>
+        </label>
+        <label class="row toggle">
+          <span><b>Keep this PC awake while the spool is running</b><small>Phones can't reach the spool while the PC sleeps. This only works while it's plugged in, so it won't drain a laptop's battery. The screen can still turn off, and you can still close the lid or choose Sleep.</small></span>
+          <input type="checkbox" id="w-awake" checked>
         </label>
         <div class="wizard-actions"><button class="btn" id="w-finish">Finish</button></div>
       </div>
