@@ -110,18 +110,23 @@ function Get-AppProcesses {
   for ($i = 0; $i -lt $found.Count; $i++) { $found += @($all | Where-Object { $_.ParentProcessId -eq $found[$i].ProcessId }) }
   $found
 }
-$open = @{}
+$open = @{}; $outgoing = @{}
 $deadline = (Get-Date).AddSeconds(45)
 while ((Get-Date) -lt $deadline) {
   $procs = @{}; Get-AppProcesses | ForEach-Object { $procs[[int]$_.ProcessId] = $_ }
   $ports = @(Get-NetTCPConnection -State Listen | ForEach-Object { [pscustomobject]@{ Kind = 'TCP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
   $ports += @(Get-NetUDPEndpoint | ForEach-Object { [pscustomobject]@{ Kind = 'UDP'; Address = $_.LocalAddress; Port = $_.LocalPort; Id = [int]$_.OwningProcess } })
   foreach ($o in $ports) {
-    if ($procs.ContainsKey($o.Id) -and $o.Address -notin '127.0.0.1', '::1') { $open["$($o.Kind) $($o.Address):$($o.Port) $($procs[$o.Id].CommandLine)"] = 1 }
+    if (-not $procs.ContainsKey($o.Id) -or $o.Address -in '127.0.0.1', '::1') { continue }
+    $line = "$($o.Kind) $($o.Address):$($o.Port) $($procs[$o.Id].CommandLine)"
+    # The web view's own outgoing lookups also hold a UDP port for a moment, one that Windows picks
+    # from 49152 up. Windows lists it just like a listener, but nothing outside can know to use it.
+    if ($o.Kind -eq 'UDP' -and $o.Port -ge 49152 -and $procs[$o.Id].Name -eq 'msedgewebview2.exe') { $outgoing[$line] = 1 } else { $open[$line] = 1 }
   }
   Start-Sleep -Milliseconds 500
 }
 Write-Host "app processes: $((Get-AppProcesses | ForEach-Object Name) -join ', ')"
+$outgoing.Keys | ForEach-Object { Write-Host "temporary UDP port, not counted: $_" }
 $open.Keys | ForEach-Object { Write-Host "open to the network: $_" }
 if ($open.Count) { throw 'the app accepts connections from the network' }
 New-Item -ItemType Directory -Force $userDirs[0] | Out-Null
