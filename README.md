@@ -106,9 +106,10 @@ Your settings, access key and stored messages are kept in case you install the a
 them too, tick **Delete all data and the access key** in the uninstaller. If you install the app again
 after that, you'll need to scan a new QR code on each phone.
 
-## 🛠️ For developers
+## 🤝 Contributing
 
-See [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
+Found a bug, or have an idea? See [CONTRIBUTING.md](CONTRIBUTING.md) for how to post an issue or a pull
+request, and [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
 
 ## 📄 License
 
