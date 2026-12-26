@@ -18,16 +18,15 @@ will be added.
 
 ## Reporting a bug
 
-Check the [existing issues](../../issues?q=is%3Aissue) first, then open a new one with:
-
-- What you did, what you expected, and what happened instead.
-- The app, service and spool versions, from the **About** page.
-- Any lines from the **Logs** page that look related.
+Check the [existing issues](../../issues?q=is%3Aissue) first, then
+[open a new one](../../issues/new/choose) and choose **Bug report**. It asks what happened, which
+version you have, and for any related lines from the **Logs** page.
 
 ## Suggesting a feature
 
-Open an issue and describe the problem you'd like solved, not only the solution. The app aims to be
-secure, simple and light on your PC, so ideas that fit those goals have the best chance.
+[Open an issue](../../issues/new/choose), choose **Feature idea**, and describe the problem you'd like
+solved, not only the solution. The app aims to be secure, simple and light on your PC, so ideas that
+fit those goals have the best chance.
 
 ## Sending a pull request
 
@@ -58,6 +57,8 @@ A few things to know:
 - **Take extra care with security.** If you change the firewall rules, permissions, updates or what is
   reachable from the internet, say so clearly, and update [SECURITY.md](SECURITY.md) if it's no longer
   accurate.
+- **Keep it accessible.** [ACCESSIBILITY.md](ACCESSIBILITY.md) has a few things to check when you change
+  what's on screen.
 - **Avoid new dependencies** unless they're really needed.
 - **Leave the version number alone.** It's changed when a release is made.
 - **License.** By contributing, you agree that your work is shared under this project's license,
@@ -65,4 +66,5 @@ A few things to know:
 
 ## Be kind
 
-Be patient and respectful, and assume people mean well. Rude or abusive posts may be removed.
+Be patient and respectful, and assume people mean well. The [code of conduct](CODE_OF_CONDUCT.md) has
+the details.
