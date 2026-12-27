@@ -434,6 +434,8 @@ fn open_page(app: AppHandle, page: String, url: Option<String>) -> Res<()> {
         "knit" => "https://github.com/getknit/knit".to_string(),
         "spool" => "https://github.com/getknit/knit-spool".to_string(),
         "project" => "https://github.com/shoelaced/knit-spool-windows".to_string(),
+        "releases" => "https://github.com/shoelaced/knit-spool-windows/releases".to_string(),
+        "spool_releases" => "https://github.com/getknit/knit-spool/releases".to_string(),
         "security" => "https://github.com/shoelaced/knit-spool-windows/security".to_string(),
         "tailscale_approval" => url
             .filter(|u| {
@@ -485,8 +487,23 @@ async fn install_app_update(app: AppHandle) -> Res<()> {
         return Err("No app update is available.".into());
     };
     // The installer verifies the update's signature before running it.
+    let (mut done, mut told) = (0u64, None);
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            |chunk, size| {
+                done += chunk as u64;
+                let percent = size
+                    .filter(|s| *s > 0)
+                    .map(|s| (done * 100 / s).min(100) as u8);
+                if percent != told {
+                    told = percent;
+                    let _ = app.emit("app-update-progress", percent);
+                }
+            },
+            || {
+                let _ = app.emit("app-update-downloaded", ());
+            },
+        )
         .await
         .map_err(|e| e.to_string())
 }

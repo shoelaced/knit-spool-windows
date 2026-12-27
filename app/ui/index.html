@@ -43,7 +43,9 @@
 
         <div class="banner app-update" hidden>
           <span class="app-update-text"></span>
+          <button class="link app-update-new" role="link" data-page="releases">What's new</button>
           <button class="btn small btn-app-update">Install</button>
+          <progress max="100" aria-label="App update" hidden></progress>
         </div>
 
         <div class="banner warn" id="ts-banner" hidden>
@@ -102,7 +104,8 @@
               <button class="btn small" id="btn-install-update" hidden>Install now</button>
             </div>
           </div>
-          <p class="muted" id="update-text">—</p>
+          <p class="muted"><span id="update-text">—</span> <button class="link" role="link" id="btn-spool-new" data-page="spool_releases" hidden>What's new</button></p>
+          <progress id="update-bar" max="100" aria-label="Spool update" hidden></progress>
         </div>
       </section>
 
@@ -250,11 +253,14 @@
           <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" role="link" data-page="license">License</button> · <button class="link" role="link" data-page="project">Source code</button> · <button class="link" role="link" data-page="notices">Third-party notices</button></p>
           <div class="btn-row">
             <button class="btn ghost small" id="btn-check-app">Check for app updates</button>
+            <button class="link" role="link" data-page="releases">What's new</button>
             <span class="muted" id="app-check-result" role="status"></span>
           </div>
           <div class="banner app-update" hidden>
             <span class="app-update-text"></span>
+            <button class="link app-update-new" role="link" data-page="releases">What's new</button>
             <button class="btn small btn-app-update">Install</button>
+            <progress max="100" aria-label="App update" hidden></progress>
           </div>
         </div>
         <details class="card prose">

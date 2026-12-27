@@ -140,6 +140,9 @@ pub enum NetworkGuard {
 pub struct UpdateStatus {
     /// "idle", "checking", "downloading", "waiting" (soaking), "installing", "error".
     pub state: String,
+    /// How much of the update is downloaded, while "downloading".
+    #[serde(default)]
+    pub percent: Option<u8>,
     pub latest_version: Option<String>,
     pub latest_published: Option<String>,
     /// When the latest release becomes eligible for automatic install.

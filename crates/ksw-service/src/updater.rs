@@ -40,6 +40,7 @@ enum Outcome {
 fn set(app: &App, state: &str, result: Option<String>) {
     let mut l = lock(&app.live);
     l.update.state = state.into();
+    l.update.percent = None;
     if result.is_some() {
         l.update.last_result = result;
     }
@@ -126,8 +127,11 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
     let downloads = app.paths.downloads();
     let versions = app.paths.versions();
     let v2 = version.clone();
+    let handle = Arc::clone(app);
     let prepared = tokio::task::spawn_blocking(move || {
-        let zip = releases::download_verified(&rel, &downloads)?;
+        let zip = releases::download_verified(&rel, &downloads, |percent| {
+            lock(&handle.live).update.percent = Some(percent);
+        })?;
         let dir = releases::unpack(&zip, &versions, &v2);
         let _ = std::fs::remove_file(&zip);
         dir

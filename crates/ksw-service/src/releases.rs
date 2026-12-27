@@ -139,7 +139,12 @@ fn test_release(zip: &Path) -> Result<Release, String> {
 }
 
 /// Downloads the release's zip into `dir`, verified against its `SHA256SUMS`. Returns the path.
-pub fn download_verified(rel: &Release, dir: &Path) -> Result<PathBuf, String> {
+/// `progress` hears each new percentage, if GitHub says how large the file is.
+pub fn download_verified(
+    rel: &Release,
+    dir: &Path,
+    progress: impl Fn(u8),
+) -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
     if let Some(src) = rel.zip_url.strip_prefix("file://") {
         let sums = std::fs::read_to_string(format!("{src}.sha256")).map_err(|e| e.to_string())?;
@@ -175,10 +180,12 @@ pub fn download_verified(rel: &Release, dir: &Path) -> Result<PathBuf, String> {
         .get(&rel.zip_url)
         .call()
         .map_err(|e| format!("couldn't download {}: {e}", rel.zip_name))?;
+    let size = resp.body().content_length().filter(|n| *n > 0);
     let mut reader = resp.body_mut().with_config().limit(MAX_ZIP_BYTES).reader();
     let mut file = std::fs::File::create(&partial).map_err(|e| e.to_string())?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
+    let (mut done, mut told) = (0u64, None);
     loop {
         let n = reader
             .read(&mut buf)
@@ -188,6 +195,12 @@ pub fn download_verified(rel: &Release, dir: &Path) -> Result<PathBuf, String> {
         }
         hasher.update(&buf[..n]);
         std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| e.to_string())?;
+        done += n as u64;
+        let percent = size.map(|s| (done * 100 / s).min(100) as u8);
+        if percent != told {
+            told = percent;
+            percent.into_iter().for_each(&progress);
+        }
     }
     file.sync_all().map_err(|e| e.to_string())?;
     drop(file);
