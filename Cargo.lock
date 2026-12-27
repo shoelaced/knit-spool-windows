@@ -1927,7 +1927,7 @@ dependencies = [
 
 [[package]]
 name = "knit-spool-tray"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "ksw-common",
  "qrcode",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "ksw-common"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "ksw-service"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "hex",
  "ksw-common",
