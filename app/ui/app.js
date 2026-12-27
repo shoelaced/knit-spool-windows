@@ -58,6 +58,29 @@ function closeToast() {
 }
 $("toast-close").addEventListener("click", closeToast);
 
+// ---------- questions ----------
+
+// Shows one of the page's questions and moves to it. Returns the clicked button's data-answer, or
+// null if the question went away without one: Esc, another question or another page.
+let question = null; // what's open: a function that ends it with an answer
+function ask(id) {
+  question?.(null);
+  const box = $(id);
+  const from = document.activeElement;
+  box.hidden = false;
+  box.focus({ preventScroll: true });
+  box.scrollIntoView({ block: "nearest" });
+  return new Promise((resolve) => {
+    question = (answer) => {
+      question = null;
+      if (usable(from)) from.focus({ preventScroll: true });
+      box.hidden = true;
+      resolve(answer);
+    };
+  });
+}
+document.querySelectorAll("[data-answer]").forEach((b) => b.addEventListener("click", () => question?.(b.dataset.answer)));
+
 // ---------- keyboard focus ----------
 
 const usable = (el) => !!el && el !== document.body && el.isConnected && !el.disabled && el.checkVisibility();
@@ -73,12 +96,13 @@ document.addEventListener("focusout", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && question) return question(null);
   if (e.key === "Escape" && !$("toast").hidden) return closeToast();
   if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || $("shell").hidden) return;
   const page = document.querySelectorAll(".nav-item")[Number(e.key) - 1];
   if (page) {
     e.preventDefault();
-    show(page.dataset.view, true);
+    go(page.dataset.view);
   } else if (e.key.toLowerCase() === "s") {
     e.preventDefault();
     if (!$("view-settings").hidden) document.querySelector(".btn-save").click();
@@ -164,6 +188,7 @@ document.querySelectorAll("label.row, label.stack").forEach((label) => {
 
 // `focus` moves the keyboard and screen readers to the new page's heading.
 function show(view, focus = false) {
+  question?.(null);
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${view}`));
   document.querySelectorAll(".nav-item").forEach((b) => (b.ariaCurrent = b.dataset.view === view ? "page" : null));
   document.title = `${document.querySelector(`#view-${view} h1`).textContent} – Knit Spool`;
@@ -173,7 +198,13 @@ function show(view, focus = false) {
   if (view === "about") loadAbout();
   if (focus) heading()?.focus();
 }
-document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => show(b.dataset.view, true)));
+// Shows another page, unless there are unsaved settings that the person wants to keep working on.
+async function go(view) {
+  // Opening Settings again would load the saved ones over what was changed.
+  if (view === "settings" && !$("view-settings").hidden) return heading()?.focus();
+  if (await canLeaveSettings()) show(view, true);
+}
+document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
 document.querySelectorAll("[data-page]").forEach((b) =>
   b.addEventListener("click", () => invoke("open_page", { page: b.dataset.page }).catch((e) => toast(errText(e), true)))
 );
@@ -494,8 +525,10 @@ $("btn-rotate").addEventListener("click", (e) =>
     try { await invoke("rotate_token"); await loadConnection(); toast("New access key created"); } catch (err) { toast(errText(err), true); }
   })
 );
-$("btn-finish-rotate").addEventListener("click", (e) =>
-  busy(e.currentTarget, async () => {
+$("btn-finish-rotate").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if ((await ask("ask-finish-rotate")) !== "yes") return;
+  await busy(btn, async () => {
     try {
       await invoke("finish_token_rotation");
       await loadConnection();
@@ -504,8 +537,8 @@ $("btn-finish-rotate").addEventListener("click", (e) =>
       if (state === "running" || state === "stopped") toast("The old key no longer works");
       else toast("The old key was removed, but the spool hasn't started again yet. See the Overview.", true);
     } catch (err) { toast(errText(err), true); }
-  })
-);
+  });
+});
 
 // ---------- settings ----------
 
@@ -548,7 +581,40 @@ function settingsError(text, field) {
   say(text, true);
 }
 
+// What the form holds, to tell whether anything was changed since it was loaded or saved.
+let savedForm = null;
+const form = () => JSON.stringify([...document.querySelectorAll("#view-settings :is(input, select, textarea)")].map((f) => (f.type === "checkbox" ? f.checked : f.value)));
+const unsaved = () => savedForm !== null && form() !== savedForm;
+
+// Closing the window asks first while there are unsaved changes, so the app has to know.
+let toldUnsaved = false;
+function tellUnsaved() {
+  const now = !$("view-settings").hidden && unsaved();
+  if (now === toldUnsaved) return;
+  toldUnsaved = now;
+  invoke("set_unsaved", { unsaved: now }).catch(() => {});
+}
+$("view-settings").addEventListener("input", tellUnsaved);
+
+// Asks what to do with unsaved changes. False: stay on the page.
+async function canLeaveSettings() {
+  if ($("view-settings").hidden || !unsaved()) return true;
+  const answer = await ask("ask-leave");
+  if (answer === "save") return !!(await saveSettings(document.querySelector(".btn-save")));
+  if (answer !== "discard") return false;
+  savedForm = null;
+  tellUnsaved();
+  return true;
+}
+tauri.event.listen("close-asked", async () => {
+  if (await canLeaveSettings()) return invoke("close_window");
+  // The app lets the next try through, unless it's told again.
+  toldUnsaved = false;
+  tellUnsaved();
+});
+
 async function loadSettings() {
+  savedForm = null;
   settingsError(null);
   $("s-theme").value = document.documentElement.dataset.theme || "";
   try {
@@ -565,9 +631,15 @@ async function loadSettings() {
   $("s-port").value = settings.port;
   $("s-pow").value = settings.pow_bits;
   $("s-extra").value = extraToText(settings.extra_env);
+  showAddress();
+  $("s-autostart").checked = await invoke("autostart_enabled");
+  savedForm = form();
+  tellUnsaved();
+}
+
+function showAddress() {
   $("s-host").textContent = publicAddress(settings) || "Not set up";
   $("btn-unpublish").hidden = !settings.public_host;
-  $("s-autostart").checked = await invoke("autostart_enabled");
 }
 
 // Light or dark, or an empty string to follow Windows. theme.js applies it when the window opens.
@@ -582,10 +654,12 @@ function setTheme(theme) {
   invoke("set_theme", { theme }).catch(() => {}); // the window's title bar
 }
 
-document.querySelectorAll(".btn-save").forEach((b) => b.addEventListener("click", (e) =>
-  busy(e.currentTarget, async () => {
+// Returns whether everything was saved.
+const saveSettings = (btn) =>
+  busy(btn, async () => {
     settingsError(null);
     let field = null;
+    const sent = form();
     try {
       setTheme($("s-theme").value);
       for (const [id, text] of [
@@ -620,23 +694,40 @@ document.querySelectorAll(".btn-save").forEach((b) => b.addEventListener("click"
         toast("Port changed: re-publishing with Tailscale…");
         const { changed } = await publish();
         await loadSettings();
-        if (changed) return toast(ADDRESS_CHANGED, true);
+        if (changed) {
+          toast(ADDRESS_CHANGED, true);
+          return true;
+        }
       } else {
         settings = next;
+        savedForm = sent;
+        tellUnsaved();
       }
       toast("Settings saved");
+      return true;
     } catch (err) {
       settingsError(errText(err), field);
+      return false;
     }
-  })
-));
-$("btn-rerun-ts").addEventListener("click", () => openWizard("tailscale"));
-$("btn-rerun-setup").addEventListener("click", () => openWizard("welcome"));
-$("btn-unpublish").addEventListener("click", (e) =>
-  busy(e.currentTarget, async () => {
-    try { await invoke("tailscale_unpublish"); await loadSettings(); toast("Public address turned off"); } catch (err) { toast(errText(err), true); }
-  })
-);
+  });
+document.querySelectorAll(".btn-save").forEach((b) => b.addEventListener("click", () => saveSettings(b)));
+$("btn-rerun-ts").addEventListener("click", async () => (await canLeaveSettings()) && openWizard("tailscale"));
+$("btn-rerun-setup").addEventListener("click", async () => (await canLeaveSettings()) && openWizard("welcome"));
+$("btn-unpublish").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  if ((await ask("ask-unpublish")) !== "yes") return;
+  await busy(btn, async () => {
+    try {
+      await invoke("tailscale_unpublish");
+      // Only this changed; the rest of the form may hold unsaved changes.
+      settings = await invoke("get_settings");
+      showAddress();
+      toast("Public address turned off");
+    } catch (err) {
+      toast(errText(err), true);
+    }
+  });
+});
 
 // ---------- logs ----------
 
@@ -1054,7 +1145,7 @@ $("w-finish").addEventListener("click", (e) =>
 // ---------- start ----------
 
 tauri.event.listen("navigate", (e) => {
-  if ($("wizard").hidden) show(e.payload, true);
+  if ($("wizard").hidden) go(e.payload);
 });
 
 (async function init() {
