@@ -43,6 +43,7 @@ pub fn load_or_create_config(paths: &Paths) -> std::io::Result<ConfigFile> {
         if cfg.settings.public_host.is_some() && cfg.settings.public_target.is_none() {
             cfg.settings.public_target = Some(cfg.settings.port);
         }
+        cfg.settings.adopt_extra_limit();
         return Ok(cfg);
     }
     let cfg = ConfigFile::new();

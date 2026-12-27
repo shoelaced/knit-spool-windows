@@ -199,7 +199,7 @@ async function publish() {
 
 // The problem to show, in the same order as the tray icon: kind "warn" (amber), "bad" (red) or "off"
 // (grey: the spool was stopped on purpose).
-// fix: the banner's line; signin, funnel, recheck: which banner buttons apply; start, setup: the
+// fix: the banner's line; signin, funnel, recheck, limit: which banner buttons apply; start, setup: the
 // labels of the buttons that start the service and that open setup at the public address.
 function problem(s) {
   if (!s) return serviceProblem();
@@ -239,6 +239,10 @@ function problem(s) {
   }
   if (ts?.state === "expiring_soon") {
     return { kind: "warn", title: `Tailscale sign-in expires in ${plural(ts.days, "day")}`, msg: "Sign in again now so phones can keep reaching your spool.", fix: `Tailscale sign-in expires in ${plural(ts.days, "day")}. Sign in again now so phones can keep reaching your spool.`, signin: true };
+  }
+  // The limit alone is no problem: a conversation that isn't used any more makes room for a new one.
+  if (s.metrics?.conversations_refused > 0 && s.metrics.conversations >= s.max_conversations) {
+    return { kind: "warn", title: "No room for new conversations", msg: `Your spool holds ${num(s.max_conversations)} conversations, which is its limit. Those keep working, but new ones can't use it.`, fix: "Raise the conversation limit to let new conversations use your spool.", limit: true };
   }
   if (s.update?.problem) return { kind: "warn", title: "A spool update couldn't be installed", msg: s.update.problem };
   const st = s.stability || {};
@@ -325,12 +329,13 @@ function renderStatus() {
   setText($("btn-ts-setup"), fixable?.setup || "");
   $("btn-ts-funnel").hidden = !fixable?.funnel;
   $("btn-ts-recheck").hidden = !fixable?.recheck;
+  $("btn-raise-limit").hidden = !fixable?.limit;
 
   const m = s?.metrics;
   const l = s?.lifetime;
   setValue("t-phones", m && num(m.connections));
   setValue("t-convs", m && num(m.conversations));
-  setText($("t-stored"), m ? `${bytes(m.stored_bytes)} stored` : "");
+  setText($("t-stored"), m ? `of ${num(s.max_conversations)} · ${bytes(m.stored_bytes)} stored` : "");
   setValue("t-received", m && num(m.messages_received));
   setText($("t-received-all"), l ? `${num(l.messages_received)} all time` : "");
   setValue("t-delivered", m && num(m.messages_delivered));
@@ -373,6 +378,12 @@ async function settled() {
   return null;
 }
 
+$("btn-raise-limit").addEventListener("click", async () => {
+  show("settings");
+  await loadSettings();
+  $("s-conversations").focus();
+  $("s-conversations").scrollIntoView({ block: "center" });
+});
 $("btn-rotate-open").addEventListener("click", () => show("share", true));
 $("btn-start-service").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
@@ -561,6 +572,7 @@ async function loadSettings() {
   $("s-auto").checked = settings.auto_update;
   selectValue($("s-soak"), settings.soak_days);
   selectValue($("s-storage"), settings.storage_mb);
+  selectValue($("s-conversations"), settings.max_conversations);
   selectValue($("s-heap"), settings.heap_mb);
   $("s-port").value = settings.port;
   $("s-pow").value = settings.pow_bits;
@@ -604,6 +616,7 @@ document.querySelectorAll(".btn-save").forEach((b) => b.addEventListener("click"
         auto_update: $("s-auto").checked,
         soak_days: Number($("s-soak").value),
         storage_mb: Number($("s-storage").value),
+        max_conversations: Number($("s-conversations").value),
         heap_mb: Number($("s-heap").value),
         port: Number($("s-port").value),
         pow_bits: Number($("s-pow").value),

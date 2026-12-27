@@ -174,6 +174,8 @@ pub struct Status {
     #[serde(default)]
     pub network: NetworkGuard,
     pub setup_complete: bool,
+    #[serde(default)]
+    pub max_conversations: u32,
     pub uptime_secs: Option<u64>,
     /// The Java process's working set.
     pub memory_bytes: Option<u64>,
@@ -183,6 +185,16 @@ pub struct Status {
     pub rotating_token: bool,
     #[serde(default)]
     pub stability: Stability,
+}
+
+impl Status {
+    /// The spool holds as many conversations as it may, and has turned new ones away. Being at the
+    /// limit alone is fine: unused ones make room.
+    pub fn conversations_full(&self) -> bool {
+        self.metrics.as_ref().is_some_and(|m| {
+            m.conversations_refused > 0 && m.conversations >= self.max_conversations.into()
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

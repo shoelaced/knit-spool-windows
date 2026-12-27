@@ -53,6 +53,7 @@
           <button class="btn small" id="btn-ts-setup" hidden></button>
           <button class="btn small" id="btn-ts-funnel" hidden>Turn Funnel back on</button>
           <button class="btn small" id="btn-ts-recheck" hidden>Check again</button>
+          <button class="btn small" id="btn-raise-limit" hidden>Change the limit</button>
         </div>
 
         <div class="banner warn" id="rotate-banner" hidden>
@@ -87,6 +88,8 @@
         <details class="explain">
           <summary>What these numbers mean</summary>
           <dl>
+            <dt>Conversations held</dt>
+            <dd>Chats and groups that use your spool, and how many it has room for. You can change the limit in Settings.</dd>
             <dt>Messages &amp; receipts</dt>
             <dd>Everything phones sent through your spool: messages, delivery and read receipts, reactions and edits. They're end-to-end encrypted, so the spool can't tell them apart.</dd>
             <dt>Delivered live</dt>
@@ -188,6 +191,10 @@
           <label class="row">
             <span><b>Storage limit</b><small>When full, the least active conversation is dropped first.</small></span>
             <select id="s-storage"><option value="256">256 MB</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="4096">4 GB</option><option value="8192">8 GB</option></select>
+          </label>
+          <label class="row">
+            <span><b>Conversation limit</b><small>Each chat or group on your spool counts as one, whoever it belongs to. When full, new ones can't use your spool. 64 suits a household. Raise it if you share your spool with more people.</small></span>
+            <select id="s-conversations"><option value="64">64</option><option value="128">128</option><option value="256">256</option><option value="512">512</option></select>
           </label>
           <label class="row">
             <span><b>Memory limit</b><small>128 MB suits a household. Raise it only if the log reports memory errors.</small></span>
