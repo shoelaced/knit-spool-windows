@@ -1,0 +1,59 @@
+name: Spool update
+
+# Tries each new upstream spool release with the app that people have installed. Apps wait 3 days
+# before they install one by themselves, so a failure here usually comes first. A new release is
+# tried every day for its first week, and GitHub emails about a failure.
+
+on:
+  schedule:
+    - cron: '23 14 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/spool-update.yml
+      - packaging/test-spool-update.ps1
+      - packaging/spool-client.js
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spool-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+    steps:
+      - name: Look for a new spool release
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          release=$(gh api repos/getknit/knit-spool/releases/latest --jq '[.tag_name, .published_at] | @tsv')
+          read -r tag published <<<"$release"
+          age=$(( ($(date +%s) - $(date -d "$published" +%s)) / 86400 ))
+          new=false
+          # Run by hand or for a change to this test, it always tries the newest release.
+          if [[ "$EVENT" != schedule ]] || (( age < 7 )); then new=true; fi
+          echo "Newest spool: $tag, $age days old. Try it: $new"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  try:
+    needs: look
+    if: needs.look.outputs.new == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the spool in the released app
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./packaging/test-spool-update.ps1
