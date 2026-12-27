@@ -434,6 +434,7 @@ fn open_page(app: AppHandle, page: String, url: Option<String>) -> Res<()> {
         "knit" => "https://github.com/getknit/knit".to_string(),
         "spool" => "https://github.com/getknit/knit-spool".to_string(),
         "project" => "https://github.com/shoelaced/knit-spool-windows".to_string(),
+        "security" => "https://github.com/shoelaced/knit-spool-windows/security".to_string(),
         "tailscale_approval" => url
             .filter(|u| {
                 u.starts_with("https://login.tailscale.com/")
