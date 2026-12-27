@@ -1,7 +1,7 @@
 //! The tray's watch over everything outside the service: Tailscale, Funnel, and whether phones
 //! can really reach the spool. Runs every 5 minutes (or on demand from the Overview), keeps the
 //! result for the tray and the window, reports changes to the incident log, and shows a Windows
-//! notification for the problems that need the person.
+//! notification when the Tailscale sign-in expires. notices.rs has the other notifications.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -43,6 +43,8 @@ pub struct Watch {
     last_run: Mutex<Option<Instant>>,
     /// Consecutive failed checks from outside; red only from the second, to ride out blips.
     fails: Mutex<u32>,
+    /// Consecutive checks that found Tailscale down.
+    downs: Mutex<u32>,
     /// When this app last published the spool.
     published: Mutex<Option<Instant>>,
 }
@@ -73,7 +75,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Watch {
     pub fn due(&self) -> bool {
-        let wait = wait_after(*lock(&self.fails));
+        let fails = *lock(&self.fails);
+        let wait = wait_after(fails.max(*lock(&self.downs)));
         lock(&self.last_run).is_none_or(|t| t.elapsed() >= wait)
     }
 
@@ -88,6 +91,7 @@ impl Watch {
         *lock(&self.last_run) = None;
         *lock(&self.now) = Connectivity::default();
         *lock(&self.fails) = 0;
+        *lock(&self.downs) = 0;
     }
 
     pub fn snapshot(&self) -> Connectivity {
@@ -126,6 +130,14 @@ pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity
             == Some(false)
     {
         health = Health::FunnelOff;
+    }
+
+    {
+        let mut downs = lock(&watch.downs);
+        *downs = match health {
+            Health::Ok | Health::ExpiringSoon { .. } => 0,
+            _ => downs.saturating_add(1),
+        };
     }
 
     let was_down = matches!(before.tailscale, Some(Health::NotRunning));
@@ -178,13 +190,6 @@ pub async fn run(app: &AppHandle, status: &Status, manual: bool) -> Connectivity
         };
         if blocked_now && !blocked_before {
             report(TrayIncident::PhonesBlocked).await;
-            let body = match &vpn {
-                Some(v) => {
-                    format!("{v} is running and may be blocking them. Open Knit Spool for details.")
-                }
-                None => "Its public address isn't answering. Open Knit Spool for details.".into(),
-            };
-            notify(app, "Phones can't reach your spool", &body);
         } else if blocked_before && matches!(shown, Some(Reach::Ok)) {
             report(TrayIncident::PhonesReachable).await;
         }

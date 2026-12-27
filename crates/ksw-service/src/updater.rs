@@ -46,8 +46,11 @@ fn set(app: &App, state: &str, result: Option<String>) {
 }
 
 /// Records (or clears) an update that couldn't be installed, which the app shows as a warning.
-fn set_problem(app: &App, problem: Option<String>) {
-    lock(&app.live).update.problem = problem;
+/// `rejected`: the new version itself didn't work here, so it isn't simply tried again.
+fn set_problem(app: &App, problem: Option<String>, rejected: bool) {
+    let mut l = lock(&app.live);
+    l.update.problem = problem;
+    l.update.rejected = rejected;
 }
 
 async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
@@ -95,13 +98,13 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
         .is_none_or(|c| rel.version > c);
     if !newer {
         set(app, "idle", Some("Up to date.".into()));
-        set_problem(app, None);
+        set_problem(app, None, false);
         return Outcome::UpToDate;
     }
     if bad && !force {
         let msg = format!("Spool {version} failed to start here before, so it won't be installed automatically. The current version keeps running.");
         set(app, "idle", Some(msg.clone()));
-        set_problem(app, Some(msg));
+        set_problem(app, Some(msg), true);
         return Outcome::UpToDate;
     }
     if !force && (!auto || now < eligible) {
@@ -141,6 +144,7 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
             Some(format!(
                 "Spool {version} couldn't be downloaded and verified: {e}"
             )),
+            false,
         );
         set(app, "error", Some(e));
         return Outcome::Failed;
@@ -152,7 +156,7 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
         let msg = format!("Spool {version} doesn't accept the current settings: {e}");
         logs::info(&msg);
         let _ = std::fs::remove_dir_all(app.paths.version_dir(&version));
-        set_problem(app, Some(msg.clone()));
+        set_problem(app, Some(msg.clone()), true);
         set(app, "error", Some(msg));
         return Outcome::Failed;
     }
@@ -177,12 +181,13 @@ async fn check_once(app: &Arc<App>, force: bool) -> Outcome {
     match rx.await {
         Ok(Ok(())) => {
             set(app, "idle", Some(format!("Updated to spool {version}.")));
-            set_problem(app, None);
+            set_problem(app, None, false);
             Outcome::Installed
         }
         Ok(Err(e)) => {
             let msg = not_installed(&version, &e);
-            set_problem(app, Some(msg.clone()));
+            let rejected = !matches!(e, SwitchError::NotTried(_));
+            set_problem(app, Some(msg.clone()), rejected);
             set(app, "error", Some(msg));
             Outcome::Failed
         }
