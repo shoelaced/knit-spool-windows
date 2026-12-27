@@ -16,27 +16,90 @@ let conn = null; // Tailscale, Funnel and the outside check, from the tray's las
 
 // ---------- helpers ----------
 
+// Tells screen readers something that changed on screen. `now` interrupts what they're reading.
+let lastSaid = { text: "", at: 0 };
+function say(text, now = false) {
+  // A toast often repeats the status that was just read out.
+  if (!text || (lastSaid.text.startsWith(text) && Date.now() - lastSaid.at < 3000)) return;
+  lastSaid = { text, at: Date.now() };
+  const line = document.createElement("p");
+  line.textContent = text;
+  $(now ? "say-now" : "say").append(line);
+  setTimeout(() => line.remove(), 10000);
+}
+
+// Changes text only when it's different, so that screen readers and text selection keep their place.
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+// Errors stay until they're closed. Other messages go away by themselves, but not while the pointer
+// or the keyboard is on them.
 function toast(text, isError = false) {
   const t = $("toast");
-  t.textContent = text;
+  setText($("toast-text"), text);
   t.classList.toggle("error", isError);
   t.hidden = false;
+  if (!t.contains(document.activeElement)) toast.from = document.activeElement;
+  say(text, isError);
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), isError ? 6000 : 2600);
+  if (isError) return;
+  const hide = () => {
+    if (t.matches(":hover, :focus-within")) toast.timer = setTimeout(hide, 1000);
+    else t.hidden = true;
+  };
+  toast.timer = setTimeout(hide, 5000);
 }
+function closeToast() {
+  const inside = $("toast").contains(document.activeElement);
+  clearTimeout(toast.timer);
+  $("toast").hidden = true;
+  if (inside) (usable(toast.from) ? toast.from : heading())?.focus();
+}
+$("toast-close").addEventListener("click", closeToast);
+
+// ---------- keyboard focus ----------
+
+const usable = (el) => !!el && el !== document.body && el.isConnected && !el.disabled && el.checkVisibility();
+const heading = () => [...document.querySelectorAll("h1")].find((h) => h.checkVisibility());
+
+// When the control with the keyboard focus goes away, such as a button that has done its job, the
+// focus moves to the page's heading instead of being lost.
+document.addEventListener("focusout", (e) => {
+  if (e.relatedTarget) return;
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body && document.hasFocus() && !usable(e.target)) heading()?.focus();
+  });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("toast").hidden) return closeToast();
+  if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || $("shell").hidden) return;
+  const page = document.querySelectorAll(".nav-item")[Number(e.key) - 1];
+  if (page) {
+    e.preventDefault();
+    show(page.dataset.view, true);
+  } else if (e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    if (!$("view-settings").hidden) document.querySelector(".btn-save").click();
+  }
+});
+$("btn-skip").addEventListener("click", () => heading()?.focus());
 
 function errText(e) {
   return typeof e === "string" ? e : (e && e.message) || String(e);
 }
 
+// A busy button ignores clicks, but isn't disabled: that would take the keyboard focus away from it.
 async function busy(btn, fn) {
+  if (btn.classList.contains("busy")) return;
   btn.classList.add("busy");
-  btn.disabled = true;
+  btn.setAttribute("aria-disabled", "true");
   try {
     return await fn();
   } finally {
     btn.classList.remove("busy");
-    btn.disabled = false;
+    btn.removeAttribute("aria-disabled");
   }
 }
 
@@ -54,8 +117,8 @@ function bytes(n) {
 function duration(s) {
   if (s == null) return "—";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  if (d) return `${d} d ${h} h`;
-  if (h) return `${h} h ${m} min`;
+  if (d) return `${plural(d, "day")} ${plural(h, "hour")}`;
+  if (h) return `${plural(h, "hour")} ${m} min`;
   if (m) return `${m} min`;
   return `${s} s`;
 }
@@ -83,19 +146,34 @@ function setSvg(container, svgText) {
 }
 function setDot(el, kind) {
   el.className = el.classList.contains("pulse") ? `pulse ${kind}` : `dot ${kind}`;
+  // The steps in setup have no other words for their state.
+  if (el.role === "img") el.ariaLabel = { ok: "Done", busy: "In progress", bad: "Failed" }[kind] || "To do";
 }
+
+// Every setting is announced by its name, with the small print after it as a description.
+document.querySelectorAll("label.row, label.stack").forEach((label) => {
+  const input = label.querySelector("input, select, textarea");
+  const [name, more] = [label.querySelector("b"), label.querySelector("small")];
+  name.id = `${input.id}-name`;
+  more.id = `${input.id}-more`;
+  input.setAttribute("aria-labelledby", name.id);
+  input.setAttribute("aria-describedby", more.id);
+});
 
 // ---------- navigation ----------
 
-function show(view) {
+// `focus` moves the keyboard and screen readers to the new page's heading.
+function show(view, focus = false) {
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${view}`));
-  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll(".nav-item").forEach((b) => (b.ariaCurrent = b.dataset.view === view ? "page" : null));
+  document.title = `${document.querySelector(`#view-${view} h1`).textContent} – Knit Spool`;
   if (view === "share") loadConnection();
   if (view === "settings") loadSettings();
   if (view === "logs") loadLogs();
   if (view === "about") loadAbout();
+  if (focus) heading()?.focus();
 }
-document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => show(b.dataset.view, true)));
 document.querySelectorAll("[data-page]").forEach((b) =>
   b.addEventListener("click", () => invoke("open_page", { page: b.dataset.page }).catch((e) => toast(errText(e), true)))
 );
@@ -190,63 +268,85 @@ function describe(s) {
   return { kind: "ok", title: "Running", msg: (s.message || "Your spool is online and accepting phones.") + note };
 }
 
+let saidTitle = null; // the last status screen readers were told about
+
+// A number on the Overview, or a dash that's read out as "not available".
+function setValue(id, value) {
+  const el = $(id);
+  if (value) return setText(el, value);
+  if (el.querySelector(".sr-only")) return;
+  const dash = document.createElement("span");
+  dash.ariaHidden = "true";
+  dash.textContent = "—";
+  const words = document.createElement("span");
+  words.className = "sr-only";
+  words.textContent = "not available";
+  el.replaceChildren(dash, words);
+}
+
 function renderStatus() {
   const s = status;
   const d = describe(s);
   setDot($("hero-dot"), d.kind);
   setDot($("side-dot"), d.kind);
-  $("hero-title").textContent = d.title;
-  $("hero-msg").textContent = d.msg;
-  $("side-state").textContent = d.title;
-  $("hero-host").textContent = s ? s.public_address || "Not set up" : "—";
+  setText($("hero-title"), d.title);
+  setText($("hero-msg"), d.msg);
+  setText($("side-state"), d.title);
+  setText($("hero-host"), s ? s.public_address || "Not set up" : "—");
   $("btn-copy-host").hidden = !s?.public_host;
-  $("hero-version").textContent = s?.spool_version || "—";
-  $("hero-uptime").textContent = s?.spool_state === "running" ? duration(s.uptime_secs) : "—";
+  setText($("hero-version"), s?.spool_version || "—");
+  setText($("hero-uptime"), s?.spool_state === "running" ? duration(s.uptime_secs) : "—");
+
+  if (saidTitle !== d.title) {
+    saidTitle = d.title;
+    // Setup says what matters there itself.
+    if ($("wizard").hidden) say(`${d.title}. ${d.msg}`, d.kind === "bad");
+  }
 
   // The banner carries the buttons that fix a problem; the status card explains it.
   const fixable = d.fix ? d : null;
   $("ts-banner").hidden = !fixable;
   $("ts-banner").classList.toggle("warn", d.kind !== "off");
   $("ts-banner").classList.toggle("bad", d.kind === "bad");
-  if (fixable) $("ts-text").textContent = d.fix;
+  if (fixable) setText($("ts-text"), d.fix);
   $("rotate-banner").hidden = !s?.rotating_token;
   $("btn-start-service").hidden = !fixable?.start;
-  if (fixable?.start) $("btn-start-service").textContent = fixable.start;
+  if (fixable?.start) setText($("btn-start-service"), fixable.start);
   const stopped = s?.spool_state === "stopped";
   $("btn-restart").hidden = !s || stopped;
   const toggle = $("btn-start-stop");
   toggle.hidden = !s;
-  toggle.textContent = stopped ? "Start spool" : "Stop spool";
+  setText(toggle, stopped ? "Start spool" : "Stop spool");
   toggle.classList.toggle("ghost", !stopped);
   // An update always finishes first.
-  toggle.disabled = s?.spool_state === "updating" || toggle.classList.contains("busy");
+  toggle.disabled = s?.spool_state === "updating";
   $("btn-ts-signin").hidden = !fixable?.signin;
   $("btn-ts-setup").hidden = !fixable?.setup;
-  $("btn-ts-setup").textContent = fixable?.setup || "";
+  setText($("btn-ts-setup"), fixable?.setup || "");
   $("btn-ts-funnel").hidden = !fixable?.funnel;
   $("btn-ts-recheck").hidden = !fixable?.recheck;
 
   const m = s?.metrics;
   const l = s?.lifetime;
-  $("t-phones").textContent = m ? num(m.connections) : "—";
-  $("t-convs").textContent = m ? num(m.conversations) : "—";
-  $("t-stored").textContent = m ? `${bytes(m.stored_bytes)} stored` : "— stored";
-  $("t-received").textContent = m ? num(m.messages_received) : "—";
-  $("t-received-all").textContent = l ? `${num(l.messages_received)} all time` : "";
-  $("t-delivered").textContent = m ? num(m.messages_delivered) : "—";
-  $("t-delivered-all").textContent = l ? `${num(l.messages_delivered)} all time` : "";
-  $("t-sent").textContent = m ? bytes(m.bytes_sent) : "—";
-  $("t-sent-all").textContent = l ? `${bytes(l.bytes_sent)} all time` : "";
-  $("t-memory").textContent = s?.memory_bytes ? bytes(s.memory_bytes) : "—";
-  $("t-disk").textContent = m?.store_file_bytes != null ? `${bytes(m.store_file_bytes)} on disk` : "— on disk";
+  setValue("t-phones", m && num(m.connections));
+  setValue("t-convs", m && num(m.conversations));
+  setText($("t-stored"), m ? `${bytes(m.stored_bytes)} stored` : "");
+  setValue("t-received", m && num(m.messages_received));
+  setText($("t-received-all"), l ? `${num(l.messages_received)} all time` : "");
+  setValue("t-delivered", m && num(m.messages_delivered));
+  setText($("t-delivered-all"), l ? `${num(l.messages_delivered)} all time` : "");
+  setValue("t-sent", m && bytes(m.bytes_sent));
+  setText($("t-sent-all"), l ? `${bytes(l.bytes_sent)} all time` : "");
+  setValue("t-memory", s?.memory_bytes && bytes(s.memory_bytes));
+  setText($("t-disk"), m?.store_file_bytes != null ? `${bytes(m.store_file_bytes)} on disk` : "");
 
   const u = s?.update;
   let text = u?.last_result || "Spool updates are checked once a day.";
   if (u?.last_checked) text += ` Last checked ${date(u.last_checked)}.`;
-  $("update-text").textContent = text;
+  setText($("update-text"), text);
   const newer = u?.latest_version && s?.spool_version && u.latest_version !== s.spool_version;
   $("btn-install-update").hidden = !(newer && !stopped && (u.state === "waiting" || u.state === "error"));
-  if (newer) $("btn-install-update").textContent = `Install ${u.latest_version} now`;
+  if (newer) setText($("btn-install-update"), `Install ${u.latest_version} now`);
 }
 
 async function serviceStatus() {
@@ -273,7 +373,7 @@ async function settled() {
   return null;
 }
 
-$("btn-rotate-open").addEventListener("click", () => show("share"));
+$("btn-rotate-open").addEventListener("click", () => show("share", true));
 $("btn-start-service").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     try {
@@ -429,13 +529,32 @@ function selectValue(sel, value) {
   sel.value = v;
 }
 
+// Shows what's wrong at the top, or right above the field that has to change, and moves there. No
+// text clears it.
+function settingsError(text, field) {
+  const box = $("settings-error");
+  document.querySelectorAll("#view-settings [aria-invalid]").forEach((f) => f.removeAttribute("aria-invalid"));
+  box.hidden = !text;
+  box.textContent = text || "";
+  if (!text) return;
+  (field?.closest("label") || document.querySelector("#view-settings .card")).before(box);
+  if (field) {
+    field.setAttribute("aria-invalid", "true");
+    const group = field.closest("details");
+    if (group) group.open = true;
+  }
+  (field || box).focus({ preventScroll: true });
+  box.scrollIntoView({ block: "center" });
+  say(text, true);
+}
+
 async function loadSettings() {
-  $("settings-error").hidden = true;
+  settingsError(null);
+  $("s-theme").value = document.documentElement.dataset.theme || "";
   try {
     settings = await invoke("get_settings");
   } catch (e) {
-    $("settings-error").textContent = errText(e);
-    $("settings-error").hidden = false;
+    settingsError(errText(e));
     return;
   }
   $("s-awake").checked = settings.keep_awake;
@@ -451,10 +570,34 @@ async function loadSettings() {
   $("s-autostart").checked = await invoke("autostart_enabled");
 }
 
-$("btn-save").addEventListener("click", (e) =>
+// Light or dark, or an empty string to follow Windows. theme.js applies it when the window opens.
+function setTheme(theme) {
+  if (theme) {
+    localStorage.setItem("theme", theme);
+    document.documentElement.dataset.theme = theme;
+  } else {
+    localStorage.removeItem("theme");
+    delete document.documentElement.dataset.theme;
+  }
+  invoke("set_theme", { theme }).catch(() => {}); // the window's title bar
+}
+
+document.querySelectorAll(".btn-save").forEach((b) => b.addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
-    $("settings-error").hidden = true;
+    settingsError(null);
+    let field = null;
     try {
+      setTheme($("s-theme").value);
+      for (const [id, text] of [
+        ["s-port", "The local port must be a number from 1024 to 65535."],
+        ["s-pow", "Proof of work must be a number from 0 to 28."],
+      ]) {
+        field = $(id);
+        if (!field.value || !field.checkValidity()) throw new Error(text);
+      }
+      field = $("s-extra");
+      const extra = textToExtra(field.value);
+      field = null;
       const next = {
         ...settings,
         keep_awake: $("s-awake").checked,
@@ -464,10 +607,11 @@ $("btn-save").addEventListener("click", (e) =>
         heap_mb: Number($("s-heap").value),
         port: Number($("s-port").value),
         pow_bits: Number($("s-pow").value),
-        extra_env: textToExtra($("s-extra").value),
+        extra_env: extra,
       };
       // A new port has to be published again, which needs a running spool.
       if (next.port !== settings.port && next.public_host && status?.spool_state === "stopped") {
+        field = $("s-port");
         throw new Error("Start the spool on the Overview before you change its port.");
       }
       await invoke("save_settings", { settings: next });
@@ -482,11 +626,10 @@ $("btn-save").addEventListener("click", (e) =>
       }
       toast("Settings saved");
     } catch (err) {
-      $("settings-error").textContent = errText(err);
-      $("settings-error").hidden = false;
+      settingsError(errText(err), field);
     }
   })
-);
+));
 $("btn-rerun-ts").addEventListener("click", () => openWizard("tailscale"));
 $("btn-rerun-setup").addEventListener("click", () => openWizard("welcome"));
 $("btn-unpublish").addEventListener("click", (e) =>
@@ -497,24 +640,26 @@ $("btn-unpublish").addEventListener("click", (e) =>
 
 // ---------- logs ----------
 
-async function loadLogs() {
+async function loadLogs(announce = false) {
   try {
     const logs = await invoke("get_logs", { lines: 400 });
     const lines = logs[logKind] || [];
     $("logs").textContent = lines.length ? lines.join("\n") : "Nothing logged yet.";
     $("logs").scrollTop = $("logs").scrollHeight;
+    if (announce) say(lines.length ? `${plural(lines.length, "line")}, newest last` : "Nothing logged yet.");
   } catch (e) {
     $("logs").textContent = errText(e);
+    say(errText(e), true);
   }
 }
 document.querySelectorAll(".seg-btn").forEach((b) =>
   b.addEventListener("click", () => {
     logKind = b.dataset.log;
-    document.querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x === b));
-    loadLogs();
+    document.querySelectorAll(".seg-btn").forEach((x) => (x.ariaPressed = String(x === b)));
+    loadLogs(true);
   })
 );
-$("btn-refresh-logs").addEventListener("click", loadLogs);
+$("btn-refresh-logs").addEventListener("click", () => loadLogs(true));
 $("btn-copy-logs").addEventListener("click", () => copy($("logs").textContent, "Log"));
 
 // ---------- about and app updates ----------
@@ -527,12 +672,14 @@ async function loadAbout() {
 }
 // The banner on the Overview and About pages. `version` is null when the app is up to date.
 function showAppUpdate(version) {
+  const isNew = !!version && document.querySelector(".app-update").hidden;
   document.querySelectorAll(".app-update").forEach((b) => (b.hidden = !version));
   if (!version) return;
   $("app-check-result").textContent = "";
   document.querySelectorAll(".app-update-text").forEach((t) => {
     t.textContent = `Knit Spool app ${version} is available. Windows will ask for permission to install it.`;
   });
+  if (isNew) say(`Knit Spool app ${version} is available.`);
 }
 async function checkAppUpdate(manual) {
   const note = (text) => { if (manual) $("app-check-result").textContent = text; };
@@ -577,7 +724,7 @@ function openWizard(step = "welcome") {
 function closeWizard() {
   $("wizard").hidden = true;
   $("shell").hidden = false;
-  show("overview");
+  show("overview", true);
   refresh(true);
 }
 $("w-close").addEventListener("click", closeWizard);
@@ -588,7 +735,12 @@ function goStep(step) {
     const i = STEPS.indexOf(li.dataset.step);
     li.classList.toggle("active", i === idx);
     li.classList.toggle("done", i < idx);
+    li.ariaCurrent = i === idx ? "step" : null;
   });
+  $("wizard-position").textContent = `Step ${idx + 1} of ${STEPS.length}`;
+  document.title = "Setup – Knit Spool";
+  $("wizard").scrollTop = 0;
+  heading()?.focus();
   if (step === "service") checkService();
   if (step === "tailscale") checkTailscale();
   if (step === "phone") loadWizardPhone();
@@ -598,23 +750,28 @@ document.querySelectorAll("[data-next]").forEach((b) => b.addEventListener("clic
 
 async function checkService() {
   const line = $("w-service");
+  const update = (text) => {
+    if (line.lastElementChild.textContent !== text) say(text);
+    setText(line.lastElementChild, text);
+  };
   setDot(line.querySelector(".dot"), "busy");
   $("w-service-next").disabled = true;
   for (let i = 0; i < 40; i++) {
     await refresh();
     if (status && status.spool_state === "running") {
       setDot(line.querySelector(".dot"), "ok");
-      line.lastElementChild.textContent = `The spool is running (version ${status.spool_version}).`;
+      update(`The spool is running (version ${status.spool_version}).`);
       $("w-service-help").textContent = "It runs as a background Windows service with its own restricted account, separate from yours.";
       $("w-service-next").disabled = false;
       return;
     }
-    line.lastElementChild.textContent = status ? `The spool is ${describe(status).title.toLowerCase()}` : "Waiting for the background service…";
-    $("w-service-help").textContent = status?.message || "";
+    update(status ? `The spool is ${describe(status).title.toLowerCase()}` : "Waiting for the background service…");
+    setText($("w-service-help"), status?.message || "");
     await new Promise((r) => setTimeout(r, 1500));
   }
   setDot(line.querySelector(".dot"), "bad");
   $("w-service-help").textContent = (status?.message || "The service didn't start.") + " Check Logs after closing setup, or reinstall.";
+  say($("w-service-help").textContent, true);
 }
 
 function tsLine(id, kind, showBtn) {
@@ -626,7 +783,9 @@ function tsLine(id, kind, showBtn) {
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const lineText = (id, text) => {
   const t = $(id).children[1];
-  if (t.textContent !== text) t.textContent = text;
+  if (t.textContent === text) return;
+  t.textContent = text;
+  say(text);
 };
 
 // The sign-in line for each state Tailscale reports. `button` is null when there's nothing to click.
@@ -735,11 +894,13 @@ async function followAddress() {
   // `why`: a problem that waiting won't fix.
   const render = (why) => {
     const phone = $("w-phone-note");
+    const before = phone.textContent;
     phone.hidden = addressReady && !waited;
     phone.classList.toggle("warn", !!why);
     phone.textContent = addressReady ? "Your spool is ready. Phones can connect now."
       : why ? `${why} You can add your phones anyway. They connect by themselves once this is fixed.`
       : "Your spool is still starting up, and you can connect your phones while you wait. Knit may say \"Cannot be reached\" at first. That's fine: it keeps trying and connects by itself.";
+    if (!phone.hidden && phone.textContent !== before) say(phone.textContent);
     const done = $("w-done-pending");
     done.hidden = addressReady;
     done.classList.toggle("warn", !!why);
@@ -768,6 +929,7 @@ async function followAddress() {
 
 function note(text, warn = false) {
   const n = $("w-ts-note");
+  if (n.textContent !== text) say(text, warn);
   n.textContent = text;
   n.classList.toggle("warn", warn);
   n.hidden = !text;
@@ -785,7 +947,8 @@ function installProgress(p) {
   $("w-ts-progress").hidden = !p;
   if (!p) return;
   const text = $("w-ts-progress-text");
-  if (text.textContent !== INSTALL_STEPS[p.step]) text.textContent = INSTALL_STEPS[p.step];
+  if (text.textContent !== INSTALL_STEPS[p.step] || p.step === "preparing") say(INSTALL_STEPS[p.step]);
+  setText(text, INSTALL_STEPS[p.step]);
   const known = typeof p.percent === "number";
   $("w-ts-progress-percent").textContent = known ? `${p.percent}%` : "";
   if (known) $("w-ts-progress-bar").value = p.percent;
@@ -827,8 +990,14 @@ $("w-ts-login-btn").addEventListener("click", (e) =>
     checkTailscale();
   })
 );
-$("w-ts-switch").addEventListener("click", () => ($("w-ts-switch-ask").hidden = false));
-$("w-ts-switch-no").addEventListener("click", () => ($("w-ts-switch-ask").hidden = true));
+$("w-ts-switch").addEventListener("click", () => {
+  $("w-ts-switch-ask").hidden = false;
+  $("w-ts-switch-ask").focus();
+});
+$("w-ts-switch-no").addEventListener("click", () => {
+  $("w-ts-switch").focus();
+  $("w-ts-switch-ask").hidden = true;
+});
 $("w-ts-switch-yes").addEventListener("click", (e) =>
   busy(e.currentTarget, async () => {
     note("");
@@ -885,10 +1054,11 @@ $("w-finish").addEventListener("click", (e) =>
 // ---------- start ----------
 
 tauri.event.listen("navigate", (e) => {
-  if ($("wizard").hidden) show(e.payload);
+  if ($("wizard").hidden) show(e.payload, true);
 });
 
 (async function init() {
+  setTheme(document.documentElement.dataset.theme || "");
   await refresh(true);
   setupKnown = !!status;
   if (status && !status.setup_complete) {
