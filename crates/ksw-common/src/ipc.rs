@@ -149,6 +149,9 @@ pub struct UpdateStatus {
     /// Set when an update couldn't be installed (as opposed to a check that just failed to connect).
     #[serde(default)]
     pub problem: Option<String>,
+    /// The problem is the new version itself, so it isn't simply tried again.
+    #[serde(default)]
+    pub rejected: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

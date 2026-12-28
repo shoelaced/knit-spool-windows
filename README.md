@@ -25,7 +25,7 @@ runs one on your PC, so your messages wait in your own home instead of on someon
 | **Guided setup** | Walks you through everything, with no router settings to change. |
 | **Easy to connect** | Phones join by scanning a QR code or opening an invite link. |
 | **Updates itself** | Installs new spool releases, and goes back if one doesn't work. |
-| **Shows what's happening** | A tray icon and a simple window tell you if anything needs attention. |
+| **Shows what's happening** | A tray icon and a simple window tell you if anything needs attention, and Windows notifies you if a problem lasts. |
 
 ```mermaid
 flowchart LR

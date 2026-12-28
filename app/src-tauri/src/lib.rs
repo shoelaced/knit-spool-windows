@@ -6,6 +6,7 @@
 
 mod appupdate;
 mod client;
+mod notices;
 mod reach;
 mod tailscale;
 mod tsinstall;
@@ -643,6 +644,7 @@ async fn tray_loop(app: AppHandle) {
             _ => w.clear(),
         }
         let c = w.snapshot();
+        notices::look(&app, status.as_ref().ok(), &c);
         let (kind, tip) = describe(&status, &c);
         let state = app.state::<TrayState>();
         if let Some(tray) = state.icon.lock().ok().and_then(|g| g.clone()) {
@@ -764,6 +766,7 @@ pub fn run() {
         .manage(winservice::Missing::default())
         .manage(TrayState::default())
         .manage(watch::Watch::default())
+        .manage(notices::Notices::default())
         .manage(appupdate::AppUpdate::default())
         .setup(|app| {
             let handle = app.handle().clone();
