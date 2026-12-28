@@ -159,6 +159,7 @@ button, summary, .toggle { user-select: none; }
 }
 .banner > span { flex: 1 1 260px; }
 .card .banner { margin-top: 14px; }
+.banner progress { margin: 0 0 4px; }
 .banner.warn { margin-bottom: 14px; background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
 .banner.warn.bad { background: var(--bad-bg); border-color: var(--bad-line); color: var(--bad-text); }
 .notice { margin-top: 14px; padding: 10px 14px; border-radius: 10px; background: var(--info-bg); border: 1px solid var(--info-line); color: var(--info-text); }

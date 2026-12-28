@@ -168,6 +168,11 @@ function setSvg(container, svgText) {
     container.appendChild(document.importNode(svg, true));
   }
 }
+// Without a percentage the bar just keeps moving.
+function setProgress(bar, percent) {
+  if (typeof percent === "number") bar.value = percent;
+  else bar.removeAttribute("value");
+}
 function setDot(el, kind) {
   el.className = el.classList.contains("pulse") ? `pulse ${kind}` : `dot ${kind}`;
   // The steps in setup have no other words for their state.
@@ -378,10 +383,17 @@ function renderStatus() {
 
   const u = s?.update;
   let text = u?.last_result || "Spool updates are checked once a day.";
-  if (u?.last_checked) text += ` Last checked ${date(u.last_checked)}.`;
+  // Installing includes a trial run of the new version, about a minute with nothing to count.
+  const busyNow = u?.state === "downloading" || u?.state === "installing";
+  if (u?.state === "installing") text += " This takes about a minute, and phones reconnect by themselves.";
+  $("update-bar").hidden = !busyNow;
+  if (busyNow) setProgress($("update-bar"), u.percent);
+  $("btn-check-updates").disabled = busyNow;
+  if (!busyNow && u?.last_checked) text += ` Last checked ${date(u.last_checked)}.`;
   setText($("update-text"), text);
   const newer = u?.latest_version && s?.spool_version && u.latest_version !== s.spool_version;
   $("btn-install-update").hidden = !(newer && !stopped && (u.state === "waiting" || u.state === "error"));
+  $("btn-spool-new").hidden = !newer;
   if (newer) setText($("btn-install-update"), `Install ${u.latest_version} now`);
 }
 
@@ -774,17 +786,40 @@ async function loadAbout() {
   $("about-service").textContent = status?.service_version || "—";
   $("about-spool").textContent = status?.spool_version || "—";
 }
+let installingApp = null; // the version being downloaded and installed
 // The banner on the Overview and About pages. `version` is null when the app is up to date.
 function showAppUpdate(version) {
+  if (installingApp) return;
   const isNew = !!version && document.querySelector(".app-update").hidden;
   document.querySelectorAll(".app-update").forEach((b) => (b.hidden = !version));
+  showAppUpdate.version = version;
   if (!version) return;
   $("app-check-result").textContent = "";
-  document.querySelectorAll(".app-update-text").forEach((t) => {
-    t.textContent = `Knit Spool app ${version} is available. Windows will ask for permission to install it.`;
-  });
+  appUpdateText(`Knit Spool app ${version} is available. Windows will ask for permission to install it.`);
   if (isNew) say(`Knit Spool app ${version} is available.`);
 }
+function appUpdateText(text) {
+  document.querySelectorAll(".app-update-text").forEach((t) => setText(t, text));
+}
+// Shows the download in place of the buttons. `percent` can be null; `version` null ends it.
+function showAppDownload(version, text, percent) {
+  installingApp = version;
+  document.querySelectorAll(".btn-app-update").forEach((b) => (b.hidden = !!version));
+  document.querySelectorAll(".app-update progress").forEach((bar) => {
+    bar.hidden = !version;
+    setProgress(bar, percent);
+  });
+  if (version) appUpdateText(text);
+}
+tauri.event.listen("app-update-progress", ({ payload: percent }) => {
+  if (installingApp) showAppDownload(installingApp, `Downloading Knit Spool app ${installingApp}…${typeof percent === "number" ? ` ${percent}%` : ""}`, percent);
+});
+tauri.event.listen("app-update-downloaded", () => {
+  const text = "The update is downloaded. Windows will ask for permission: choose Yes. This window closes, and the app opens again once it's updated.";
+  if (!installingApp) return;
+  showAppDownload(installingApp, text, null);
+  say(text);
+});
 async function checkAppUpdate(manual) {
   const note = (text) => { if (manual) $("app-check-result").textContent = text; };
   note("Checking…");
@@ -800,7 +835,17 @@ $("btn-check-app").addEventListener("click", (e) => busy(e.currentTarget, () => 
 document.querySelectorAll(".btn-app-update").forEach((b) =>
   b.addEventListener("click", (e) =>
     busy(e.currentTarget, async () => {
-      try { await invoke("install_app_update"); } catch (err) { toast(errText(err), true); }
+      const version = showAppUpdate.version;
+      const text = `Downloading Knit Spool app ${version}…`;
+      showAppDownload(version, text, null);
+      say(text);
+      try {
+        await invoke("install_app_update");
+      } catch (err) {
+        toast(errText(err), true);
+      }
+      showAppDownload(null);
+      showAppUpdate(version);
     })
   )
 );
@@ -1055,8 +1100,7 @@ function installProgress(p) {
   setText(text, INSTALL_STEPS[p.step]);
   const known = typeof p.percent === "number";
   $("w-ts-progress-percent").textContent = known ? `${p.percent}%` : "";
-  if (known) $("w-ts-progress-bar").value = p.percent;
-  else $("w-ts-progress-bar").removeAttribute("value");
+  setProgress($("w-ts-progress-bar"), p.percent);
 }
 let installing = false;
 tauri.event.listen("tailscale-install", (e) => installing && installProgress(e.payload));
