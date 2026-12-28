@@ -21,7 +21,9 @@ use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_notification::NotificationExt as _;
 use tauri_plugin_opener::OpenerExt as _;
@@ -432,6 +434,7 @@ fn open_page(app: AppHandle, page: String, url: Option<String>) -> Res<()> {
         "knit" => "https://github.com/getknit/knit".to_string(),
         "spool" => "https://github.com/getknit/knit-spool".to_string(),
         "project" => "https://github.com/shoelaced/knit-spool-windows".to_string(),
+        "security" => "https://github.com/shoelaced/knit-spool-windows/security".to_string(),
         "tailscale_approval" => url
             .filter(|u| {
                 u.starts_with("https://login.tailscale.com/")
@@ -443,6 +446,18 @@ fn open_page(app: AppHandle, page: String, url: Option<String>) -> Res<()> {
     app.opener()
         .open_url(target, None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+/// Gives the title bar the colors chosen in Settings: "light", "dark", or empty to follow Windows.
+/// The page keeps the choice and applies it to itself.
+#[tauri::command]
+fn set_theme(window: WebviewWindow, theme: String) -> Res<()> {
+    let theme = match theme.as_str() {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(theme).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -488,8 +503,13 @@ fn show_window(app: &AppHandle) {
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Knit Spool")
         .inner_size(1000.0, 720.0)
-        .min_inner_size(860.0, 620.0)
+        // Small enough to fit on the screen at the display scales people with low vision use. The
+        // page rearranges itself for narrow windows.
+        .min_inner_size(480.0, 400.0)
+        .prevent_overflow()
         .center()
+        // Ctrl with plus, minus, 0 or the mouse wheel.
+        .zoom_hotkeys_enabled(true)
         .build();
     if let Ok(w) = built {
         let _ = w.set_focus();
@@ -506,8 +526,9 @@ fn tray_image(kind: &str) -> Option<Image<'static>> {
     Image::from_bytes(bytes).ok().map(|i| i.to_owned())
 }
 
-/// The tray's colour and tooltip: "running" (no dot), "stopped" (grey, on purpose), "warning"
-/// (amber) or "error" (red, phones are blocked). The Overview's own wording lives in app.js and follows the same order.
+/// The tray's mark and tooltip: "running" (no mark), "stopped" (grey square, on purpose), "warning"
+/// (amber triangle) or "error" (red circle with a bar, phones are blocked). The shapes differ so
+/// that nobody has to tell the colours apart. The Overview's own wording lives in app.js and follows the same order.
 fn describe(status: &Result<Status, Down>, c: &watch::Connectivity) -> (&'static str, String) {
     use tailscale::Health;
     let warn = |t: &str| ("warning", format!("Knit Spool: {t}"));
@@ -807,6 +828,7 @@ pub fn run() {
             set_autostart,
             open_page,
             app_info,
+            set_theme,
             check_app_update,
             install_app_update,
         ])

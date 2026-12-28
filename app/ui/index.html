@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Knit Spool</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="app.css">
   <script src="app.js" defer></script>
 </head>
 <body>
   <div class="shell" id="shell" hidden>
+    <button class="btn skip" id="btn-skip">Skip to content</button>
     <nav class="sidebar" aria-label="Sections">
       <div class="brand">
         <img src="logo.svg" alt="" width="36" height="36">
@@ -17,11 +20,11 @@
           <div class="brand-sub">for Windows</div>
         </div>
       </div>
-      <button class="nav-item active" data-view="overview">Overview</button>
-      <button class="nav-item" data-view="share">Connect phones</button>
-      <button class="nav-item" data-view="settings">Settings</button>
-      <button class="nav-item" data-view="logs">Logs</button>
-      <button class="nav-item" data-view="about">About</button>
+      <button class="nav-item" data-view="overview" aria-keyshortcuts="Control+1" aria-current="page">Overview</button>
+      <button class="nav-item" data-view="share" aria-keyshortcuts="Control+2">Connect phones</button>
+      <button class="nav-item" data-view="settings" aria-keyshortcuts="Control+3">Settings</button>
+      <button class="nav-item" data-view="logs" aria-keyshortcuts="Control+4">Logs</button>
+      <button class="nav-item" data-view="about" aria-keyshortcuts="Control+5">About</button>
       <div class="sidebar-foot">
         <span class="dot" id="side-dot"></span><span id="side-state">Connecting…</span>
       </div>
@@ -31,7 +34,7 @@
       <!-- Overview -->
       <section class="view" id="view-overview">
         <header class="view-head">
-          <h1>Overview</h1>
+          <h1 tabindex="-1">Overview</h1>
           <div class="actions">
             <button class="btn ghost" id="btn-restart">Restart spool</button>
             <button class="btn ghost" id="btn-start-stop" hidden>Stop spool</button>
@@ -61,25 +64,35 @@
           <div class="hero-status">
             <span class="pulse" id="hero-dot"></span>
             <div>
-              <div class="hero-title" id="hero-title">Connecting to the service…</div>
+              <h2 class="hero-title" id="hero-title">Connecting to the service…</h2>
               <div class="hero-msg" id="hero-msg"></div>
             </div>
           </div>
           <dl class="hero-meta">
-            <div><dt>Public address</dt><dd><span id="hero-host">—</span> <button class="link" id="btn-copy-host" hidden>Copy</button></dd></div>
+            <div><dt>Public address</dt><dd><span id="hero-host">—</span> <button class="link" id="btn-copy-host" aria-label="Copy the public address" hidden>Copy</button></dd></div>
             <div><dt>Spool version</dt><dd id="hero-version">—</dd></div>
             <div><dt>Running for</dt><dd id="hero-uptime">—</dd></div>
           </dl>
         </div>
 
-        <div class="tiles">
-          <div class="tile accent"><div class="tile-label">Phones connected</div><div class="tile-value" id="t-phones">—</div><div class="tile-sub">right now</div></div>
-          <div class="tile"><div class="tile-label">Conversations held</div><div class="tile-value" id="t-convs">—</div><div class="tile-sub" id="t-stored">— stored</div></div>
-          <div class="tile" title="Everything phones sent through your spool: messages, delivery and read receipts, reactions and edits. They're end-to-end encrypted, so the spool can't tell them apart."><div class="tile-label">Messages &amp; receipts</div><div class="tile-value" id="t-received">—</div><div class="tile-sub" id="t-received-all">— all time</div></div>
-          <div class="tile" title="Messages and receipts passed straight on to phones that were connected at the time. The rest wait on the spool until those phones connect."><div class="tile-label">Delivered live</div><div class="tile-value" id="t-delivered">—</div><div class="tile-sub" id="t-delivered-all">— all time</div></div>
-          <div class="tile"><div class="tile-label">Data sent</div><div class="tile-value" id="t-sent">—</div><div class="tile-sub" id="t-sent-all">— all time</div></div>
-          <div class="tile"><div class="tile-label">Memory used</div><div class="tile-value" id="t-memory">—</div><div class="tile-sub" id="t-disk">— on disk</div></div>
-        </div>
+        <h2 class="sr-only">Statistics</h2>
+        <dl class="tiles">
+          <div class="tile accent"><dt class="tile-label">Phones connected</dt><dd class="tile-value" id="t-phones">—</dd><dd class="tile-sub">right now</dd></div>
+          <div class="tile"><dt class="tile-label">Conversations held</dt><dd class="tile-value" id="t-convs">—</dd><dd class="tile-sub" id="t-stored"></dd></div>
+          <div class="tile"><dt class="tile-label">Messages &amp; receipts</dt><dd class="tile-value" id="t-received">—</dd><dd class="tile-sub" id="t-received-all"></dd></div>
+          <div class="tile"><dt class="tile-label">Delivered live</dt><dd class="tile-value" id="t-delivered">—</dd><dd class="tile-sub" id="t-delivered-all"></dd></div>
+          <div class="tile"><dt class="tile-label">Data sent</dt><dd class="tile-value" id="t-sent">—</dd><dd class="tile-sub" id="t-sent-all"></dd></div>
+          <div class="tile"><dt class="tile-label">Memory used</dt><dd class="tile-value" id="t-memory">—</dd><dd class="tile-sub" id="t-disk"></dd></div>
+        </dl>
+        <details class="explain">
+          <summary>What these numbers mean</summary>
+          <dl>
+            <dt>Messages &amp; receipts</dt>
+            <dd>Everything phones sent through your spool: messages, delivery and read receipts, reactions and edits. They're end-to-end encrypted, so the spool can't tell them apart.</dd>
+            <dt>Delivered live</dt>
+            <dd>Messages and receipts passed straight on to phones that were connected at the time. The rest wait on the spool until those phones connect.</dd>
+          </dl>
+        </details>
 
         <div class="card">
           <div class="card-head">
@@ -95,7 +108,7 @@
 
       <!-- Connect phones -->
       <section class="view" id="view-share" hidden>
-        <header class="view-head"><h1>Connect phones</h1></header>
+        <header class="view-head"><h1 tabindex="-1">Connect phones</h1></header>
         <div class="card" id="share-missing" hidden>
           <h2>Your spool isn't on the internet yet</h2>
           <p class="muted">Phones reach your spool through a secure public address from Tailscale. Set that up first.</p>
@@ -103,7 +116,7 @@
         </div>
         <div class="share-grid" id="share-ready" hidden>
           <div class="card qr-card">
-            <div class="qr" id="qr"></div>
+            <div class="qr" id="qr" role="img" aria-label="QR code with this spool's invite link"></div>
             <p class="muted center">Scan with your phone's camera</p>
           </div>
           <div class="card">
@@ -136,19 +149,23 @@
       <!-- Settings -->
       <section class="view" id="view-settings" hidden>
         <header class="view-head">
-          <h1>Settings</h1>
-          <div class="actions"><button class="btn" id="btn-save">Save changes</button></div>
+          <h1 tabindex="-1">Settings</h1>
+          <div class="actions"><button class="btn btn-save" aria-keyshortcuts="Control+S">Save changes</button></div>
         </header>
-        <div class="form-error" id="settings-error" hidden></div>
+        <div class="form-error" id="settings-error" tabindex="-1" hidden></div>
         <div class="card form">
           <h2>General</h2>
           <label class="row toggle">
             <span><b>Show the tray icon when I sign in</b><small>The spool itself always starts with Windows, even before you sign in.</small></span>
-            <input type="checkbox" id="s-autostart">
+            <input type="checkbox" role="switch" id="s-autostart">
           </label>
           <label class="row toggle">
             <span><b>Keep this PC awake while the spool is running</b><small>Phones can't reach the spool while the PC sleeps. This only works while it's plugged in, so it won't drain a laptop's battery. The screen can still turn off, and closing your laptop or choosing Sleep will override this setting.</small></span>
-            <input type="checkbox" id="s-awake">
+            <input type="checkbox" role="switch" id="s-awake">
+          </label>
+          <label class="row">
+            <span><b>Colors</b><small>Text size, contrast themes and animations always follow your Windows accessibility settings.</small></span>
+            <select id="s-theme"><option value="">Match Windows</option><option value="light">Light</option><option value="dark">Dark</option></select>
           </label>
           <div class="row">
             <span><b>Setup</b><small>Go through every step again. Your invite, messages and settings are kept.</small></span>
@@ -159,7 +176,7 @@
           <h2>Spool Updates</h2>
           <label class="row toggle">
             <span><b>Install spool updates automatically</b><small>Downloads are checked against the release's published checksum. A version that fails to start is rolled back.</small></span>
-            <input type="checkbox" id="s-auto">
+            <input type="checkbox" role="switch" id="s-auto">
           </label>
           <label class="row">
             <span><b>Wait before installing</b><small>Days a new release must be public first, in case it gets pulled.</small></span>
@@ -202,34 +219,35 @@
             <textarea id="s-extra" rows="5" spellcheck="false" placeholder="SPOOL_COMMONS_ID=…"></textarea>
           </label>
         </details>
+        <div class="actions end"><button class="btn btn-save">Save changes</button></div>
       </section>
 
       <!-- Logs -->
       <section class="view" id="view-logs" hidden>
         <header class="view-head">
-          <h1>Logs</h1>
+          <h1 tabindex="-1">Logs</h1>
           <div class="actions">
-            <div class="seg"><button class="seg-btn active" data-log="spool">Spool</button><button class="seg-btn" data-log="service">Service</button><button class="seg-btn" data-log="incidents">Incidents</button></div>
+            <div class="seg" role="group" aria-label="Which log"><button class="seg-btn" data-log="spool" aria-pressed="true">Spool</button><button class="seg-btn" data-log="service" aria-pressed="false">Service</button><button class="seg-btn" data-log="incidents" aria-pressed="false">Incidents</button></div>
             <button class="btn ghost small" id="btn-refresh-logs">Refresh</button>
-            <button class="btn ghost small" id="btn-copy-logs">Copy</button>
+            <button class="btn ghost small" id="btn-copy-logs">Copy log</button>
           </div>
         </header>
-        <pre class="logs card" id="logs"></pre>
+        <pre class="logs card" id="logs" role="region" aria-label="Log entries" tabindex="0"></pre>
       </section>
 
       <!-- About -->
       <section class="view" id="view-about" hidden>
-        <header class="view-head"><h1>About</h1></header>
+        <header class="view-head"><h1 tabindex="-1">About</h1></header>
         <div class="card">
           <h2>Knit Spool for Windows</h2>
-          <p class="muted">An unofficial app that installs and runs a spool for <button class="link" data-page="knit">Knit</button> on this PC. It isn't made by or affiliated with Knit.</p>
-          <div class="notice"><b>The spool is the official one, unmodified.</b> This app runs <button class="link" data-page="spool">Knit Spool</button> exactly as the Knit project releases it, and checks every copy against the project's published checksum before installing it.</div>
+          <p class="muted">An unofficial app that installs and runs a spool for <button class="link" role="link" data-page="knit">Knit</button> on this PC. It isn't made by or affiliated with Knit.</p>
+          <div class="notice"><b>The spool is the official one, unmodified.</b> This app runs <button class="link" role="link" data-page="spool">Knit Spool</button> exactly as the Knit project releases it, and checks every copy against the project's published checksum before installing it.</div>
           <dl class="kv">
             <dt>App version</dt><dd id="about-app">—</dd>
             <dt>Service version</dt><dd id="about-service">—</dd>
             <dt>Spool version</dt><dd id="about-spool">—</dd>
           </dl>
-          <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" data-page="license">License</button> · <button class="link" data-page="project">Source code</button> · <button class="link" data-page="notices">Third-party notices</button></p>
+          <p class="muted">© 2026 Knit Spool for Windows contributors. Free software that you can share and change under the AGPL-3.0-or-later. <button class="link" role="link" data-page="license">License</button> · <button class="link" role="link" data-page="project">Source code</button> · <button class="link" role="link" data-page="notices">Third-party notices</button></p>
           <div class="btn-row">
             <button class="btn ghost small" id="btn-check-app">Check for app updates</button>
             <span class="muted" id="app-check-result" role="status"></span>
@@ -239,6 +257,19 @@
             <button class="btn small btn-app-update">Install</button>
           </div>
         </div>
+        <details class="card prose">
+          <summary><h2>Accessibility</h2></summary>
+          <p>The app follows the text size, contrast theme and animation settings in Windows. You can choose light or dark colors under <b>Settings</b>.</p>
+          <h3>Keyboard shortcuts</h3>
+          <dl class="keys">
+            <dt><kbd>Ctrl</kbd> + <kbd>1</kbd> to <kbd>5</kbd></dt><dd>Open a page, in the order they're listed</dd>
+            <dt><kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>Save changes on the Settings page</dd>
+            <dt><kbd>Ctrl</kbd> + <kbd>+</kbd> or <kbd>−</kbd></dt><dd>Make everything bigger or smaller</dd>
+            <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>Go back to the normal size</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close a message</dd>
+          </dl>
+          <p>If something gets in your way, please tell us on <button class="link" role="link" data-page="project">GitHub</button>. We treat it as a bug.</p>
+        </details>
         <details class="card prose">
           <summary><h2>Privacy</h2></summary>
           <p>This app has no ads or tracking, and it sends nothing to the people who make it.</p>
@@ -258,23 +289,24 @@
           <summary><h2>No warranty</h2></summary>
           <p>We work to keep this app secure and reliable, but no software is perfect. Like most free, open-source software, it's provided as is, with no warranty, and you use it at your own risk.</p>
           <p>As far as the law allows, the people who make this app and Knit Spool aren't liable for anything that results from using them, such as lost messages, downtime or a security problem. You're responsible for how you use your spool and who you share it with.</p>
-          <p>This is a summary. The full terms are in sections 15 to 17 of the <button class="link" data-page="license">license</button>.</p>
+          <p>This is a summary. The full terms are in sections 15 to 17 of the <button class="link" role="link" data-page="license">license</button>.</p>
         </details>
         <details class="card prose">
           <summary><h2>Bugs &amp; Features</h2></summary>
-          <p>Found a bug, or have an idea for a feature? Post an issue or a pull request on <button class="link" data-page="project">GitHub</button>.</p>
-          <p>Everything posted there is public, so leave out your access key, invite link and public address. For a security problem, use <b>Report a vulnerability</b> on the Security tab instead.</p>
+          <p>Found a bug, or have an idea for a feature? Post an issue or a pull request on <button class="link" role="link" data-page="project">GitHub</button>.</p>
+          <p>Everything posted there is public, so leave out your access key, invite link and public address. For a security problem, use <button class="link" role="link" data-page="security">Report a vulnerability</button> on the Security tab instead.</p>
         </details>
       </section>
     </main>
   </div>
 
   <!-- First-run setup -->
-  <div class="wizard" id="wizard" hidden>
+  <main class="wizard" id="wizard" hidden>
     <div class="wizard-card">
       <div class="wizard-top">
         <img src="logo.svg" alt="" width="44" height="44">
-        <ol class="wizard-steps" id="wizard-steps">
+        <span class="sr-only" id="wizard-position"></span>
+        <ol class="wizard-steps" id="wizard-steps" aria-label="Setup steps">
           <li data-step="welcome">Welcome</li>
           <li data-step="service">Spool</li>
           <li data-step="tailscale">Public address</li>
@@ -285,7 +317,7 @@
       </div>
 
       <div class="step" data-step="welcome">
-        <h1>Run your own Knit Spool</h1>
+        <h1 tabindex="-1" aria-describedby="wizard-position">Run your own Knit Spool</h1>
         <p class="lead">A spool keeps Knit messages moving when your phones can't reach each other directly. It holds encrypted messages until the other phone picks them up.</p>
         <ul class="checks">
           <li>Runs quietly in the background and starts with Windows.</li>
@@ -297,8 +329,8 @@
       </div>
 
       <div class="step" data-step="service" hidden>
-        <h1>Starting the spool</h1>
-        <div class="check-line" id="w-service"><span class="dot"></span><span>Checking the background service…</span></div>
+        <h1 tabindex="-1" aria-describedby="wizard-position">Starting the spool</h1>
+        <div class="check-line" id="w-service"><span class="dot" role="img" aria-label="To do"></span><span>Checking the background service…</span></div>
         <p class="muted" id="w-service-help"></p>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="welcome">Back</button>
@@ -307,28 +339,28 @@
       </div>
 
       <div class="step" data-step="tailscale" hidden>
-        <h1>Give it a secure public address</h1>
+        <h1 tabindex="-1" aria-describedby="wizard-position">Give it a secure public address</h1>
         <p class="lead">Phones reach your spool through <b>Tailscale Funnel</b>: a free HTTPS address like <code>your-pc.your-tailnet.ts.net</code>, with no router changes and nothing opened on your network.</p>
         <div class="ts-steps">
-          <div class="check-line" id="w-ts-install"><span class="dot"></span><span>Install Tailscale</span><span class="grow"></span>
+          <div class="check-line" id="w-ts-install"><span class="dot" role="img" aria-label="To do"></span><span>Install Tailscale</span><span class="grow"></span>
             <button class="btn small" id="w-ts-install-btn">Install</button>
-            <button class="link" data-page="tailscale_download">Download page</button></div>
-          <div class="check-line" id="w-ts-login"><span class="dot"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
+            <button class="link" role="link" data-page="tailscale_download">Download page</button></div>
+          <div class="check-line" id="w-ts-login"><span class="dot" role="img" aria-label="To do"></span><span>Sign in to Tailscale (a free personal account works)</span><span class="grow"></span>
             <button class="btn small" id="w-ts-login-btn">Sign in</button>
             <button class="link" id="w-ts-switch" hidden>Use a different account</button></div>
-          <div class="check-line" id="w-ts-publish"><span class="dot"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
+          <div class="check-line" id="w-ts-publish"><span class="dot" role="img" aria-label="To do"></span><span>Publish the spool with Funnel</span><span class="grow"></span>
             <button class="btn small" id="w-ts-publish-btn">Publish</button></div>
-          <div class="check-line" id="w-ts-verify"><span class="dot"></span><span>Check it's reachable from the internet</span></div>
+          <div class="check-line" id="w-ts-verify"><span class="dot" role="img" aria-label="To do"></span><span>Check it's reachable from the internet</span></div>
         </div>
         <div class="notice" id="w-ts-progress" hidden>
-          <div class="progress-head"><span id="w-ts-progress-text" role="status"></span><span id="w-ts-progress-percent"></span></div>
+          <div class="progress-head"><span id="w-ts-progress-text"></span><span id="w-ts-progress-percent"></span></div>
           <progress id="w-ts-progress-bar" max="100" aria-labelledby="w-ts-progress-text"></progress>
         </div>
-        <div class="notice warn" id="w-ts-switch-ask" hidden>
-          <p>This signs this PC out of Tailscale and removes it from that account. Anything else you use Tailscale for on this PC stops until you sign in again.</p>
+        <div class="notice warn" id="w-ts-switch-ask" role="group" aria-labelledby="w-ts-switch-text" tabindex="-1" hidden>
+          <p id="w-ts-switch-text">This signs this PC out of Tailscale and removes it from that account. Anything else you use Tailscale for on this PC stops until you sign in again.</p>
           <div class="btn-row"><button class="btn small" id="w-ts-switch-yes">Sign out and switch</button><button class="btn ghost small" id="w-ts-switch-no">Cancel</button></div>
         </div>
-        <div class="notice" id="w-ts-note" role="status" hidden></div>
+        <div class="notice" id="w-ts-note" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="service">Back</button>
           <button class="btn" id="w-ts-next" data-next="phone" disabled>Continue</button>
@@ -336,16 +368,16 @@
       </div>
 
       <div class="step" data-step="phone" hidden>
-        <h1>Connect your phone</h1>
+        <h1 tabindex="-1" aria-describedby="wizard-position">Connect your phone</h1>
         <div class="phone-step">
-          <div class="qr" id="w-qr"></div>
+          <div class="qr" id="w-qr" role="img" aria-label="QR code with this spool's invite link"></div>
           <div>
             <p class="lead">Scan this with your phone's camera, or copy the invite link and open it on your phone. Knit asks you to confirm adding this spool.</p>
             <div class="btn-row"><button class="btn ghost" id="w-copy-invite">Copy invite link</button></div>
             <p class="muted">You can find this again any time under <b>Connect phones</b>.</p>
           </div>
         </div>
-        <div class="notice" id="w-phone-note" role="status" hidden></div>
+        <div class="notice" id="w-phone-note" hidden></div>
         <div class="wizard-actions">
           <button class="btn ghost" data-next="tailscale">Back</button>
           <button class="btn" data-next="done">Continue</button>
@@ -353,22 +385,28 @@
       </div>
 
       <div class="step" data-step="done" hidden>
-        <h1 id="w-done-title">You're all set</h1>
+        <h1 id="w-done-title" tabindex="-1" aria-describedby="wizard-position">You're all set</h1>
         <p class="notice" id="w-done-pending" hidden></p>
         <p class="lead">Your spool runs in the background from now on, whenever this PC is on. Turning the PC off or letting it sleep is fine: stored messages are kept, and phones reconnect by themselves.</p>
         <label class="row toggle">
           <span><b>Show the tray icon when I sign in</b><small>Recommended, so you can see at a glance that it's running.</small></span>
-          <input type="checkbox" id="w-autostart" checked>
+          <input type="checkbox" role="switch" id="w-autostart" checked>
         </label>
         <label class="row toggle">
           <span><b>Keep this PC awake while the spool is running</b><small>Phones can't reach the spool while the PC sleeps. This only works while it's plugged in, so it won't drain a laptop's battery. The screen can still turn off, and closing your laptop or choosing Sleep will override this setting.</small></span>
-          <input type="checkbox" id="w-awake" checked>
+          <input type="checkbox" role="switch" id="w-awake" checked>
         </label>
         <div class="wizard-actions"><button class="btn" id="w-finish">Finish</button></div>
       </div>
     </div>
-  </div>
+  </main>
 
-  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="toast" id="toast" role="region" aria-label="Message" hidden>
+    <span id="toast-text"></span>
+    <button class="toast-close" id="toast-close" aria-label="Close message"><span aria-hidden="true">✕</span></button>
+  </div>
+  <!-- What screen readers are told: say() in app.js adds to these. -->
+  <div class="sr-only" id="say" aria-live="polite"></div>
+  <div class="sr-only" id="say-now" aria-live="assertive"></div>
 </body>
 </html>
