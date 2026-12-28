@@ -602,6 +602,9 @@ fn describe(status: &Result<Status, Down>, c: &watch::Connectivity) -> (&'static
             if *days == 1 { "" } else { "s" }
         ));
     }
+    if s.conversations_full() {
+        return warn("no room for new conversations; open the app for details");
+    }
     if s.update.problem.is_some() {
         return warn("a spool update couldn't be installed");
     }

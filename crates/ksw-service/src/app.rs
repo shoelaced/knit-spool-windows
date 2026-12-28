@@ -139,6 +139,7 @@ impl App {
             listening_port: l.listening_port,
             network: l.network,
             setup_complete: cfg.settings.setup_complete,
+            max_conversations: cfg.settings.max_conversations,
             uptime_secs: l.started.map(|s| s.elapsed().as_secs()),
             memory_bytes: l.memory,
             metrics: l.metrics.clone(),

@@ -151,6 +151,7 @@ fn restart_needed(old: &ConfigFile, new: &config::Settings) -> bool {
     o.port != new.port
         || o.heap_mb != new.heap_mb
         || o.storage_mb != new.storage_mb
+        || o.max_conversations != new.max_conversations
         || o.pow_bits != new.pow_bits
         || o.extra_env != new.extra_env
 }

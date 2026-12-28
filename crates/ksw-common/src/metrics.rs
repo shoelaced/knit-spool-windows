@@ -8,6 +8,9 @@ pub struct Metrics {
     pub connections: u64,
     /// Conversations (scopes) the spool holds.
     pub conversations: u64,
+    /// New conversations turned away since the spool started, because it was full.
+    #[serde(default)]
+    pub conversations_refused: u64,
     /// Bytes of sealed messages and attachments held.
     pub stored_bytes: u64,
     /// Size of the database file, when the store is on disk.
@@ -41,6 +44,7 @@ pub fn parse(text: &str) -> Metrics {
         match name {
             "knit_spool_connections_current" => m.connections = v,
             "knit_spool_scopes_current" => m.conversations = v,
+            "knit_spool_new_scopes_quota_refused_total" => m.conversations_refused = v,
             "knit_spool_live_bytes" => m.stored_bytes = v,
             "knit_spool_store_file_bytes" => m.store_file_bytes = Some(v),
             "knit_spool_connections_total" => m.connections_total = v,

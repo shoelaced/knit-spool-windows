@@ -8,9 +8,14 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_PORT: u16 = 9470;
 pub const DEFAULT_HEAP_MB: u32 = 128;
 pub const DEFAULT_STORAGE_MB: u64 = 512;
+/// The spool's own default. More than a household needs.
+pub const DEFAULT_MAX_CONVERSATIONS: u32 = 64;
 pub const DEFAULT_SOAK_DAYS: u32 = 3;
 /// Far more than a household needs, and few enough that a flood can't exhaust the spool.
 pub const DEFAULT_MAX_CONNS: u32 = 256;
+
+const MAX_CONVERSATIONS_VAR: &str = "SPOOL_MAX_SCOPES";
+const MAX_CONVERSATIONS: std::ops::RangeInclusive<u32> = 16..=4096;
 
 /// Spool variables the service sets itself. An extra variable may not override one of these.
 pub const MANAGED_VARS: &[&str] = &[
@@ -22,6 +27,7 @@ pub const MANAGED_VARS: &[&str] = &[
     "SPOOL_DATA_DIR",
     "SPOOL_TRUST_PROXY",
     "SPOOL_MAX_BYTES",
+    MAX_CONVERSATIONS_VAR,
     "SPOOL_POW_BITS",
     // SIGHUP does not exist on Windows; a reload file would only be read at boot, which the
     // service already does by restarting with new settings.
@@ -40,6 +46,9 @@ pub struct Settings {
     pub heap_mb: u32,
     /// Total stored payload before the least-active conversation is shed, in MB.
     pub storage_mb: u64,
+    /// Conversations the spool holds at once. At the limit, one that is empty and unused makes room
+    /// for a new one, and if there is none, the new one is refused.
+    pub max_conversations: u32,
     /// Proof-of-work bits for new conversations (0 = off; the token already gates the spool).
     pub pow_bits: u8,
     /// Install new spool releases automatically.
@@ -68,6 +77,7 @@ impl Default for Settings {
             port: DEFAULT_PORT,
             heap_mb: DEFAULT_HEAP_MB,
             storage_mb: DEFAULT_STORAGE_MB,
+            max_conversations: DEFAULT_MAX_CONVERSATIONS,
             pow_bits: 0,
             auto_update: true,
             soak_days: DEFAULT_SOAK_DAYS,
@@ -92,6 +102,17 @@ impl Settings {
 
     pub fn published_local_port(&self) -> u16 {
         self.public_target.unwrap_or(self.port)
+    }
+
+    /// Before this app had a setting for it, the conversation limit could only be changed as an
+    /// extra variable. Keeps what was chosen there.
+    pub fn adopt_extra_limit(&mut self) {
+        let Some(v) = self.extra_env.remove(MAX_CONVERSATIONS_VAR) else {
+            return;
+        };
+        if let Ok(n) = v.trim().parse::<u32>() {
+            self.max_conversations = n.clamp(*MAX_CONVERSATIONS.start(), *MAX_CONVERSATIONS.end());
+        }
     }
 }
 
@@ -141,6 +162,9 @@ pub fn validate(s: &Settings) -> Result<(), String> {
     }
     if !(16..=65_536).contains(&s.storage_mb) {
         return Err("Storage limit must be between 16 MB and 64 GB.".into());
+    }
+    if !MAX_CONVERSATIONS.contains(&s.max_conversations) {
+        return Err("Conversation limit must be between 16 and 4096.".into());
     }
     if s.pow_bits > 28 {
         return Err("Proof-of-work bits must be 0 to 28.".into());
@@ -214,6 +238,10 @@ pub fn spool_env(cfg: &ConfigFile, data_dir: &str) -> BTreeMap<String, String> {
         "SPOOL_MAX_BYTES".into(),
         (s.storage_mb * 1024 * 1024).to_string(),
     );
+    env.insert(
+        MAX_CONVERSATIONS_VAR.into(),
+        s.max_conversations.to_string(),
+    );
     env.insert("SPOOL_POW_BITS".into(), s.pow_bits.to_string());
     env
 }
@@ -270,6 +298,28 @@ mod tests {
             .extra_env
             .insert("SPOOL_MAX_CONNS".into(), "40".into());
         assert_eq!(spool_env(&cfg, "x")["SPOOL_MAX_CONNS"], "40");
+    }
+
+    #[test]
+    fn conversation_limit() {
+        let mut cfg = ConfigFile::new();
+        assert_eq!(spool_env(&cfg, "x")["SPOOL_MAX_SCOPES"], "64");
+        cfg.settings.max_conversations = 256;
+        assert!(validate(&cfg.settings).is_ok());
+        assert_eq!(spool_env(&cfg, "x")["SPOOL_MAX_SCOPES"], "256");
+        cfg.settings.max_conversations = 0;
+        assert!(validate(&cfg.settings).is_err());
+    }
+
+    #[test]
+    fn a_limit_set_as_an_extra_variable_is_kept() {
+        for (extra, limit) in [("200", 200), ("5", 16), ("99999", 4096), ("many", 64)] {
+            let mut s = Settings::default();
+            s.extra_env.insert("SPOOL_MAX_SCOPES".into(), extra.into());
+            s.adopt_extra_limit();
+            assert_eq!(s.max_conversations, limit);
+            assert!(validate(&s).is_ok());
+        }
     }
 
     #[test]
