@@ -35,8 +35,11 @@ flowchart LR
 
 ## 🔒 Security
 
-> [!WARNING]
-> **This app was mostly vibecoded. Although extensive security audits continue to be done, use of this app is at your own risk. You can view details about how it remains secure in the [SECURITY.md](SECURITY.md) file.**
+> [!NOTE]
+> **Yes, this app was vibecoded, but by an experienced developer who also checks the vibes.** We've done
+> our best to make it solid: changes are tested automatically on Windows, its security has been reviewed
+> more than once, and [SECURITY.md](SECURITY.md) explains how it protects your PC. Still, all software
+> carries some risk, vibecoded or not, so you use it at your own risk.
 
 - **Only the spool is online.** Your files and other apps are not published.
 - **Invite only.** Strangers are turned away without your spool's access key.
@@ -106,9 +109,10 @@ Your settings, access key and stored messages are kept in case you install the a
 them too, tick **Delete all data and the access key** in the uninstaller. If you install the app again
 after that, you'll need to scan a new QR code on each phone.
 
-## 🛠️ For developers
+## 🤝 Contributing
 
-See [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
+Found a bug, or have an idea? See [CONTRIBUTING.md](CONTRIBUTING.md) for how to post an issue or a pull
+request, and [docs/BUILDING.md](docs/BUILDING.md) to build the app yourself.
 
 ## 📄 License
 

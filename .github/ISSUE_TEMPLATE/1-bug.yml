@@ -1,0 +1,28 @@
+name: Bug report
+description: Something isn't working as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public, so please leave out your access key, invite link, QR code and public address. **Found a security problem?** [Report it privately](https://github.com/shoelaced/knit-spool-windows/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots are welcome.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: It's on the About page. If the app won't open, use the version in the installer's file name.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: Any lines from the Logs page that look related. Check them for anything private first.
+      render: text
