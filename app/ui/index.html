@@ -141,6 +141,10 @@
                 <button class="btn ghost small" id="btn-rotate">Change access key</button>
                 <button class="btn small" id="btn-finish-rotate" hidden>Finish: turn off the old key</button>
               </div>
+              <div class="notice warn ask" id="ask-finish-rotate" role="group" aria-labelledby="ask-finish-rotate-text" tabindex="-1" hidden>
+                <p id="ask-finish-rotate-text"><b>Turn off the old key?</b> Any phone that hasn't been added again with the new code will stop connecting. This can't be undone.</p>
+                <div class="btn-row"><button class="btn small" data-answer="yes">Turn off old key</button><button class="btn ghost small" data-answer="no">Keep it for now</button></div>
+              </div>
             </div>
           </div>
         </div>
@@ -152,6 +156,10 @@
           <h1 tabindex="-1">Settings</h1>
           <div class="actions"><button class="btn btn-save" aria-keyshortcuts="Control+S">Save changes</button></div>
         </header>
+        <div class="notice warn ask" id="ask-leave" role="group" aria-labelledby="ask-leave-text" tabindex="-1" hidden>
+          <p id="ask-leave-text"><b>Save your changes?</b> You changed some settings and haven't saved them yet.</p>
+          <div class="btn-row"><button class="btn small" data-answer="save">Save changes</button><button class="btn ghost small" data-answer="discard">Don't save</button><button class="btn ghost small" data-answer="stay">Keep editing</button></div>
+        </div>
         <div class="form-error" id="settings-error" tabindex="-1" hidden></div>
         <div class="card form">
           <h2>General</h2>
@@ -202,6 +210,10 @@
               <button class="btn ghost small" id="btn-rerun-ts">Set up again</button>
               <button class="btn ghost small danger" id="btn-unpublish">Turn off</button>
             </span>
+          </div>
+          <div class="notice warn ask" id="ask-unpublish" role="group" aria-labelledby="ask-unpublish-text" tabindex="-1" hidden>
+            <p id="ask-unpublish-text"><b>Turn off the public address?</b> No phone can reach your spool until you set it up again. Your messages and settings are kept.</p>
+            <div class="btn-row"><button class="btn small" data-answer="yes">Turn off</button><button class="btn ghost small" data-answer="no">Cancel</button></div>
           </div>
         </div>
         <details class="card form">
@@ -266,7 +278,7 @@
             <dt><kbd>Ctrl</kbd> + <kbd>S</kbd></dt><dd>Save changes on the Settings page</dd>
             <dt><kbd>Ctrl</kbd> + <kbd>+</kbd> or <kbd>−</kbd></dt><dd>Make everything bigger or smaller</dd>
             <dt><kbd>Ctrl</kbd> + <kbd>0</kbd></dt><dd>Go back to the normal size</dd>
-            <dt><kbd>Esc</kbd></dt><dd>Close a message</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close a message, or cancel a question</dd>
           </dl>
           <p>If something gets in your way, please tell us on <button class="link" role="link" data-page="project">GitHub</button>. We treat it as a bug.</p>
         </details>

@@ -13,6 +13,7 @@ mod tsinstall;
 mod watch;
 mod winservice;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_notification::NotificationExt as _;
@@ -461,6 +463,21 @@ fn set_theme(window: WebviewWindow, theme: String) -> Res<()> {
     window.set_theme(theme).map_err(|e| e.to_string())
 }
 
+/// Whether the Settings page has changes that weren't saved.
+#[derive(Default)]
+struct Unsaved(AtomicBool);
+
+#[tauri::command]
+fn set_unsaved(app: AppHandle, unsaved: bool) {
+    app.state::<Unsaved>().0.store(unsaved, Ordering::SeqCst);
+}
+
+/// Closes the window once the page has asked about unsaved changes.
+#[tauri::command]
+fn close_window(window: WebviewWindow) -> Res<()> {
+    window.destroy().map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 struct AppInfo {
     version: String,
@@ -763,11 +780,23 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Unsaved::default())
         .manage(winservice::Missing::default())
         .manage(TrayState::default())
         .manage(watch::Watch::default())
         .manage(notices::Notices::default())
         .manage(appupdate::AppUpdate::default())
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Only once: closing it again closes it, even if the page doesn't answer.
+                if window.state::<Unsaved>().0.swap(false, Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                    let _ = window.emit("close-asked", ());
+                }
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
             restore_autostart(&handle);
@@ -832,6 +861,8 @@ pub fn run() {
             open_page,
             app_info,
             set_theme,
+            set_unsaved,
+            close_window,
             check_app_update,
             install_app_update,
         ])
