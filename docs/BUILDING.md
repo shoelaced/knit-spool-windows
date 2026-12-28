@@ -20,6 +20,10 @@ The service can also run in the foreground on Linux for development, with `knit-
 To bundle a newer spool release, change `packaging/spool-version.txt` and `packaging/spool-sha256.txt`
 together. The checksum is in the `SHA256SUMS` of the upstream release.
 
+The Spool update workflow looks for a new upstream release every day. For a release's first week, it
+installs the newest published app and has it update to that release. It fails if the spool, the
+settings or stored messages don't survive. You can also run it by hand.
+
 Builds aren't signed. Only the Release workflow signs an installer, after it has been built and
 tested.
 
