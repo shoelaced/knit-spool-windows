@@ -25,4 +25,4 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 windows-service = "0.8"
 windows-sys.workspace = true
 # COM, for reading Windows Firewall's state (windows-sys has no COM interfaces).
-windows = { version = "0.62", features = ["Win32_NetworkManagement_WindowsFirewall", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
+windows = { version = "0.101", features = ["Win32_NetworkManagement_WindowsFirewall", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
